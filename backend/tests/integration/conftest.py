@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,6 +16,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from alembic import command
 from app.cache.client import create_redis
 from app.core.config import Settings
+from tests.openweather import (
+    CURRENT,
+    DUBLIN,
+    DUBLIN_OHIO,
+    FORECAST,
+    REVERSE,
+    SEARCH,
+    FakeOpenWeather,
+    current_payload,
+    forecast_payload,
+    step_payload,
+)
 
 BACKEND = Path(__file__).resolve().parents[2]
 
@@ -71,3 +84,17 @@ async def redis(settings: Settings) -> AsyncIterator[Redis]:
         await redis.delete(*left_behind)
     yield redis
     await redis.aclose()
+
+
+@pytest.fixture
+def openweather() -> FakeOpenWeather:
+    fake = FakeOpenWeather()
+    fake.reply_json(SEARCH, [DUBLIN, DUBLIN_OHIO])
+    fake.reply_json(REVERSE, [DUBLIN])
+    fake.reply_json(CURRENT, current_payload())
+    start = datetime(2026, 12, 26, 21, tzinfo=UTC)
+    fake.reply_json(
+        FORECAST,
+        forecast_payload([step_payload(start + timedelta(hours=3 * n)) for n in range(40)]),
+    )
+    return fake

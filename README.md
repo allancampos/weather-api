@@ -3,8 +3,8 @@
 A weather platform with a reusable FastAPI backend and, from Phase 9, a React frontend.
 
 **Status:** in development. The backend has settings, structured logs, one error format,
-a health check, live weather from OpenWeather with a Redis cache, user accounts with login, and the
-database tables with their migrations. Favourites, search history and the web app are not built yet.
+a health check, live weather from OpenWeather with a Redis cache, user accounts with login,
+favourite cities and a search history. The web app is not built yet.
 
 ## Run the backend
 
@@ -89,6 +89,36 @@ Login gives two tokens:
 | 403 | `cross_origin_request` | The request came from a page on another website |
 | 409 | `email_taken` | The email has an account already |
 | 429 | `rate_limited` | More than 5 logins a minute for one email, or 20 logins and registrations a minute, from one address |
+| 503 | `database_unavailable` | PostgreSQL cannot be reached |
+
+## Favourites and history
+
+All of these need `Authorization: Bearer <access_token>`, and only ever show or change your own data.
+The paths start with `/api/v1/weather`.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /favourites` | Lists your favourite cities, in the order you added them |
+| `POST /favourites` | Saves a city. The body is one result of `/search`, unchanged |
+| `DELETE /favourites/{city_id}` | Removes one. `city_id` is the `id` from the list |
+| `GET /history?limit=20&cursor=` | Reads your searches, newest first, up to 100 at a time |
+| `POST /history` | Records a search. The body is `{"query": "dublin", "place": <search result>}` |
+
+- **Favourites** are limited to ten, because the dashboard fetches the weather of each one.
+- **Recording a search** is a separate request, so that refreshing a page does not add to the
+  history. Send it once, when the user picks a place. The server adds the temperature in °C and the
+  condition. Both are `null` when no weather was available.
+- **The same place again** within 10 minutes updates the entry and returns 200 instead of 201.
+- **For the next page**, send `meta.next_cursor` as `cursor`. It is `null` on the last page.
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 401 | `not_authenticated` | The access token is missing, invalid or expired |
+| 404 | `favourite_not_found` | You have no favourite with this ID |
+| 409 | `already_favourite` | You have saved this place already |
+| 409 | `favourite_limit_reached` | You have ten favourites. Remove one first |
+| 422 | `validation_error` | A value is missing or invalid. `errors` says which |
+| 429 | `rate_limited` | Recording a search counts towards the 60 weather requests a minute |
 | 503 | `database_unavailable` | PostgreSQL cannot be reached |
 
 ## Caching

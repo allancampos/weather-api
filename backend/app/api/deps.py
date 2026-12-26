@@ -20,11 +20,15 @@ from app.domain.errors import (
     RateLimited,
 )
 from app.models import User
+from app.repositories.favourites import FavouriteRepository
+from app.repositories.history import HistoryRepository
 from app.repositories.refresh_tokens import RefreshTokenRepository
 from app.repositories.users import UserRepository
 from app.schemas.common import Meta
 from app.services.auth import AuthService
+from app.services.favourites import FavouriteService
 from app.services.health import HealthService
+from app.services.history import HistoryService
 from app.services.weather import WeatherService
 
 logger = structlog.get_logger(__name__)
@@ -38,10 +42,14 @@ def get_meta(request: Request) -> Meta:
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """One transaction per request: commit when the route returns, roll back when it raises."""
+    """One transaction per request: commit when the route returns, roll back when it raises.
+
+    A service can commit earlier. Its next query then starts another transaction.
+    """
     try:
-        async with request.app.state.session_factory.begin() as session:
+        async with request.app.state.session_factory() as session:
             yield session
+            await session.commit()  # An error skips this line, and closing the session rolls back.
     # OSError: nothing answers. The others: the connection broke, or none became free in time.
     except (OSError, InterfaceError, OperationalError, PoolTimeout) as error:
         logger.warning("database_unavailable", error=type(error).__name__)
@@ -125,3 +133,21 @@ async def get_current_user(
 
 
 type CurrentUserDep = Annotated[User, Depends(get_current_user)]
+
+
+def get_favourite_service(session: SessionDep) -> FavouriteService:
+    return FavouriteService(FavouriteRepository(session), UserRepository(session))
+
+
+def get_history_service(session: SessionDep, weather: WeatherServiceDep) -> HistoryService:
+    return HistoryService(
+        HistoryRepository(session),
+        UserRepository(session),
+        weather,
+        # A commit gives the connection back to the pool. The next query takes a new one.
+        release_connection=session.commit,
+    )
+
+
+type FavouriteServiceDep = Annotated[FavouriteService, Depends(get_favourite_service)]
+type HistoryServiceDep = Annotated[HistoryService, Depends(get_history_service)]

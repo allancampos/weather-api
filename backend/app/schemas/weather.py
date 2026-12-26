@@ -19,10 +19,21 @@ from app.domain.weather import (
 )
 from app.schemas.common import Envelope, Meta
 
+STORABLE = r"^[^\x00]*$"
+
 type CityName = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=100),
     Field(description="A city, optionally with a country: `Dublin` or `Dublin,IE`"),
+]
+
+
+# PostgreSQL cannot store the character with code 0.
+type PlaceName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=STORABLE)
+]
+type StateName = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=200, pattern=STORABLE)
 ]
 
 
@@ -71,6 +82,24 @@ class PlaceResponse(BaseModel):
             country_code=place.country_code,
             latitude=place.coordinates.latitude,
             longitude=place.coordinates.longitude,
+        )
+
+
+class PlaceRequest(BaseModel):
+    """A place exactly as `search` returned it."""
+
+    name: PlaceName
+    state: StateName | None
+    country_code: str = Field(pattern=r"^[A-Z]{2}$")
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+    def to_domain(self) -> Place:
+        return Place(
+            name=self.name,
+            state=self.state,
+            country_code=self.country_code,
+            coordinates=Coordinates(self.latitude, self.longitude),
         )
 
 

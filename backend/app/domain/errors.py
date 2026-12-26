@@ -52,6 +52,18 @@ class CrossOriginRequest(DomainError):
     """A page on another website sent this request."""
 
 
+class AlreadyFavourite(DomainError):
+    """The user has saved this place before."""
+
+
+class FavouriteLimitReached(DomainError):
+    """The user has as many favourites as we allow."""
+
+
+class FavouriteNotFound(DomainError):
+    """The user has no favourite with this ID. It may belong to someone else."""
+
+
 class ProviderError(DomainError):
     """The weather provider gave us no weather. Older weather can be used instead."""
 

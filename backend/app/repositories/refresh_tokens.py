@@ -25,7 +25,7 @@ class RefreshTokenRepository:
 
         Without the lock, a logout could miss a token that a refresh is adding at that moment.
         """
-        # key_share=True still lets others add rows that point to this user, such as favourites.
+        # key_share=True: rows that point to this user can still be added without the lock.
         await self._session.execute(
             select(User.id)
             .join(RefreshToken)

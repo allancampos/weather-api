@@ -16,30 +16,11 @@ from app.main import create_app
 from tests.openweather import (
     CURRENT,
     DUBLIN,
-    DUBLIN_OHIO,
     FORECAST,
-    REVERSE,
     SEARCH,
     FakeOpenWeather,
-    current_payload,
-    forecast_payload,
-    step_payload,
 )
 from tests.silent_server import silent_server
-
-
-@pytest.fixture
-def openweather() -> FakeOpenWeather:
-    fake = FakeOpenWeather()
-    fake.reply_json(SEARCH, [DUBLIN, DUBLIN_OHIO])
-    fake.reply_json(REVERSE, [DUBLIN])
-    fake.reply_json(CURRENT, current_payload())
-    start = datetime(2026, 12, 26, 21, tzinfo=UTC)
-    fake.reply_json(
-        FORECAST,
-        forecast_payload([step_payload(start + timedelta(hours=3 * n)) for n in range(40)]),
-    )
-    return fake
 
 
 @asynccontextmanager

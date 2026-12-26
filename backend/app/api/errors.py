@@ -10,11 +10,14 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from app.domain.errors import (
+    AlreadyFavourite,
     CityNotFound,
     CrossOriginRequest,
     DatabaseUnavailable,
     DomainError,
     EmailTaken,
+    FavouriteLimitReached,
+    FavouriteNotFound,
     InvalidCredentials,
     InvalidRefreshToken,
     NotAuthenticated,
@@ -90,6 +93,24 @@ DOMAIN_ERRORS: dict[type[DomainError], HttpError] = {
         "cross_origin_request",
         "Request refused",
         "Requests from other websites are not allowed here.",
+    ),
+    AlreadyFavourite: HttpError(
+        HTTPStatus.CONFLICT,
+        "already_favourite",
+        "Already a favourite",
+        "This place is one of your favourites already.",
+    ),
+    FavouriteLimitReached: HttpError(
+        HTTPStatus.CONFLICT,
+        "favourite_limit_reached",
+        "Too many favourites",
+        "You have the highest number of favourites. Remove one first.",
+    ),
+    FavouriteNotFound: HttpError(
+        HTTPStatus.NOT_FOUND,
+        "favourite_not_found",
+        "Favourite not found",
+        "You have no favourite with this ID.",
     ),
     CityNotFound: HttpError(HTTPStatus.NOT_FOUND, "city_not_found", "City not found"),
     ProviderTimeout: HttpError(

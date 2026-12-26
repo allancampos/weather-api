@@ -44,3 +44,18 @@ def test_the_documentation_page_knows_which_endpoints_need_a_login(settings: Set
     assert schema["components"]["securitySchemes"]["AccessToken"]["scheme"] == "bearer"
     assert schema["paths"]["/api/v1/users/me"]["get"]["security"] == [{"AccessToken": []}]
     assert "security" not in schema["paths"]["/api/v1/weather/current"]["get"]
+
+
+def test_favourites_and_history_document_every_answer_they_can_give(settings: Settings) -> None:
+    schema = create_app(settings).openapi()
+
+    def statuses(method: str, path: str) -> set[str]:
+        operation = schema["paths"][f"/api/v1/weather{path}"][method]
+        assert operation["security"] == [{"AccessToken": []}]
+        return set(operation["responses"])
+
+    assert statuses("get", "/favourites") == {"200", "401", "503"}
+    assert statuses("post", "/favourites") == {"201", "401", "409", "422", "503"}
+    assert statuses("delete", "/favourites/{city_id}") == {"204", "401", "404", "422", "503"}
+    assert statuses("get", "/history") == {"200", "401", "422", "503"}
+    assert statuses("post", "/history") == {"200", "201", "401", "422", "429", "503"}

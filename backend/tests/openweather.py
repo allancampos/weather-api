@@ -4,6 +4,7 @@ The replies follow the fields documented at openweathermap.org. They are written
 recorded.
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -110,6 +111,8 @@ class FakeOpenWeather:
 
     def __init__(self) -> None:
         self.requests: list[httpx.Request] = []
+        # Called while the application waits for a reply.
+        self.on_request: Callable[[], None] = lambda: None
         self._replies: dict[str, list[Reply]] = {}
 
     def reply(self, path: str, *replies: Reply) -> None:
@@ -128,6 +131,7 @@ class FakeOpenWeather:
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        self.on_request()
         replies = self._replies[request.url.path]
         reply = replies.pop(0) if len(replies) > 1 else replies[0]
         if isinstance(reply, Exception):

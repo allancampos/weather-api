@@ -51,7 +51,10 @@ class WeatherService:
     async def get_current(
         self, where: str | Coordinates, units: Units
     ) -> WeatherReport[CurrentWeather]:
-        place = await self._resolve(where)
+        return await self.get_current_at(await self._resolve(where), units)
+
+    async def get_current_at(self, place: Place, units: Units) -> WeatherReport[CurrentWeather]:
+        """For a place that is known already, which saves looking up its name."""
         found = await self._look_up(
             current_entry(place.coordinates, units),
             lambda: self._provider.get_current(place.coordinates, units),
