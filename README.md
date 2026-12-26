@@ -2,8 +2,9 @@
 
 A weather platform with a reusable FastAPI backend and, from Phase 9, a React frontend.
 
-**Status:** in development. The backend skeleton is in place: settings, structured logs, one error
-format and a health check. Weather, accounts and the web app are not built yet.
+**Status:** in development. The backend has settings, structured logs, one error format,
+a health check, and the database tables with their migrations. Weather, accounts and the web app are
+not built yet.
 
 ## Run the backend
 
@@ -15,6 +16,7 @@ docker compose up -d --wait        # PostgreSQL and Redis
 
 cd backend
 uv sync
+uv run alembic upgrade head        # create or update the tables
 uv run uvicorn --factory app.main:create_app --reload
 ```
 
@@ -23,7 +25,8 @@ uv run uvicorn --factory app.main:create_app --reload
 
 ## Check the code
 
-The integration tests use the PostgreSQL and Redis containers started above.
+The integration tests use the PostgreSQL and Redis containers started above. Each test that needs
+tables creates its own temporary database, so your development data is never touched.
 
 ```bash
 cd backend
@@ -34,6 +37,27 @@ uv run mypy
 ```
 
 To use other servers, set `TEST_DATABASE_URL` and `TEST_REDIS_URL`.
+
+## Change the database
+
+The tables are defined in `backend/app/models/`. After changing a model, write a migration for it:
+
+```bash
+cd backend
+uv run alembic revision --autogenerate -m "add a display name"
+uv run alembic upgrade head
+```
+
+Read the generated file before you run it. Alembic does not notice changed check
+constraints, and it treats a renamed column as one dropped and one added, which would lose its data.
+A test fails if the migrations and the models disagree.
+
+| Command | Effect |
+| --- | --- |
+| `uv run alembic upgrade head` | Apply every migration that has not run yet |
+| `uv run alembic downgrade -1` | Undo the last one. This deletes the data in anything it removes |
+| `uv run alembic current` | Show which migration the database is at |
+| `uv run alembic upgrade head --sql` | Print the SQL without running it |
 
 ## Settings
 
@@ -52,12 +76,15 @@ start when a required one is missing or malformed.
 ```text
 backend/app/
   main.py      builds the application, opens and closes connections
-  core/        settings, logging, database engine
+  core/        settings, logging, database engine and sessions
+  models/      database tables
   api/         routes, error handlers, request IDs
   services/    business rules, with no knowledge of HTTP
   domain/      our own types and errors
   cache/       Redis client
   schemas/     public response shapes
+backend/alembic/
+  versions/    one file per change to the tables
 backend/tests/
   unit/        no network
   integration/ real PostgreSQL and Redis

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "ATMOS weather API"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "alembic>=1.20.1",
     "asyncpg>=0.32.0",
     "fastapi>=0.168.5",
     "pydantic>=2.14.4",
@@ -40,7 +41,9 @@ select = [
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "tests"]
+files = ["app", "tests", "alembic"]
+# tests/ has more than one conftest.py, so modules are told apart by their full path.
+explicit_package_bases = true
 
 [tool.pytest]
 testpaths = ["tests"]
@@ -49,6 +52,24 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = ["--strict-markers", "--strict-config"]
 filterwarnings = ["error"]
+
+[tool.alembic]
+script_location = "%(here)s/alembic"
+prepend_sys_path = ["."]
+# The date first, so the files sort in the order they were written.
+file_template = "%%(year)d%%(month).2d%%(day).2d_%%(rev)s_%%(slug)s"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff-format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff-check"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"
 
 [dependency-groups]
 dev = [

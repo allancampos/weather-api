@@ -1,9 +1,21 @@
 """One log format for our own code and for libraries that use the standard logging module."""
 
 import logging
+import re
 import sys
 
 import structlog
+
+# PostgreSQL adds a line such as "DETAIL:  Failing row contains (...)" with every value of the row.
+ROW_VALUES = re.compile(r"^DETAIL:.*\n?", re.MULTILINE)
+
+
+def remove_row_values(
+    _logger: object, _method: str, event: structlog.typing.EventDict
+) -> structlog.typing.EventDict:
+    if "exception" in event:
+        event["exception"] = ROW_VALUES.sub("", event["exception"])
+    return event
 
 
 def configure_logging(*, level: str, json_output: bool) -> None:
@@ -15,7 +27,11 @@ def configure_logging(*, level: str, json_output: bool) -> None:
         structlog.processors.TimeStamper(fmt="iso", utc=True),
     ]
     final: list[structlog.typing.Processor] = (
-        [structlog.processors.format_exc_info, structlog.processors.JSONRenderer()]
+        [
+            structlog.processors.format_exc_info,
+            remove_row_values,
+            structlog.processors.JSONRenderer(),
+        ]
         if json_output
         else [structlog.dev.ConsoleRenderer()]
     )

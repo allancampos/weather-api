@@ -11,7 +11,7 @@ from app.api.openapi import document_problem_media_type
 from app.api.v1.router import router
 from app.cache.client import create_redis
 from app.core.config import Settings
-from app.core.database import create_engine
+from app.core.database import create_engine, create_session_factory
 from app.core.logging import configure_logging
 
 
@@ -23,6 +23,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.engine = create_engine(settings)
+        app.state.session_factory = create_session_factory(app.state.engine)
         app.state.redis = create_redis(settings)
         try:
             yield

@@ -1,0 +1,59 @@
+"""A throwaway database, built by the real migrations, for tests that read or write tables."""
+
+import asyncio
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from alembic.config import Config
+from pydantic import SecretStr
+from sqlalchemy import URL, make_url, text
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from alembic import command
+from app.core.config import Settings
+
+BACKEND = Path(__file__).resolve().parents[2]
+
+
+async def run_on_server(url: URL, statement: str) -> None:
+    # CREATE and DROP DATABASE are refused inside a transaction, hence AUTOCOMMIT.
+    engine = create_async_engine(url, isolation_level="AUTOCOMMIT")
+    async with engine.connect() as connection:
+        await connection.execute(text(statement))
+    await engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def alembic_config() -> Config:
+    return Config(toml_file=BACKEND / "pyproject.toml")
+
+
+@pytest.fixture
+def empty_database(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
+    """A new database with no tables. Alembic finds it through DATABASE_URL, as in production."""
+    server = make_url(settings.database_url.get_secret_value())
+    name = f"atmos_test_{uuid4().hex}"
+    url = server.set(database=name).render_as_string(hide_password=False)
+    asyncio.run(run_on_server(server, f"CREATE DATABASE {name}"))
+    try:
+        monkeypatch.setenv("DATABASE_URL", url)
+        monkeypatch.setenv("REDIS_URL", settings.redis_url.get_secret_value())
+        yield settings.model_copy(update={"database_url": SecretStr(url)})
+    finally:
+        asyncio.run(run_on_server(server, f"DROP DATABASE {name} WITH (FORCE)"))
+
+
+@pytest.fixture
+def migrated_database(empty_database: Settings, alembic_config: Config) -> Settings:
+    command.upgrade(alembic_config, "head")
+    return empty_database
+
+
+@pytest.fixture
+async def session(migrated_database: Settings) -> AsyncIterator[AsyncSession]:
+    engine = create_async_engine(migrated_database.database_url.get_secret_value())
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        yield session
+    await engine.dispose()
