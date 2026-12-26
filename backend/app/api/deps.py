@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.cache.client import is_redis_reachable
 from app.core.database import is_database_reachable
+from app.domain.errors import RateLimited
 from app.schemas.common import Meta
 from app.services.health import HealthService
 from app.services.weather import WeatherService
@@ -33,7 +34,15 @@ def get_health_service(request: Request) -> HealthService:
 
 
 def get_weather_service(request: Request) -> WeatherService:
-    return WeatherService(request.app.state.weather_provider)
+    service: WeatherService = request.app.state.weather_service
+    return service
+
+
+async def limit_weather_requests(request: Request) -> None:
+    """Behind a proxy, Uvicorn must be told to trust it, or all visitors share one address."""
+    address = request.client.host if request.client else "unknown"
+    if wait := await request.app.state.weather_limiter.take(address):
+        raise RateLimited(wait)
 
 
 type MetaDep = Annotated[Meta, Depends(get_meta)]

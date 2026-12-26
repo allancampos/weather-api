@@ -19,8 +19,18 @@ services:
 
   redis:
     image: redis:8.12-alpine
-    # Everything in Redis is a disposable copy, so nothing is written to disk.
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    # Everything in Redis is a disposable copy, so nothing is written to disk. When its memory is
+    # full, Redis makes room by deleting what has not been used for longest.
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:

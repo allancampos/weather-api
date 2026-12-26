@@ -1,10 +1,9 @@
-from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
-from app.api.deps import MetaDep, WeatherServiceDep
-from app.domain.weather import Units
+from app.api.deps import MetaDep, WeatherServiceDep, limit_weather_requests
+from app.domain.weather import CurrentWeather, DailyForecast, Units, WeatherReport
 from app.schemas.common import Envelope, Meta, Problem
 from app.schemas.weather import (
     CurrentWeatherResponse,
@@ -20,17 +19,30 @@ type Responses = dict[int | str, dict[str, Any]]
 
 COMMON_ERRORS: Responses = {
     422: {"model": Problem, "description": "A value is missing or invalid"},
+    429: {"model": Problem, "description": "Too many requests from this address"},
     502: {"model": Problem, "description": "The weather service failed"},
     503: {"model": Problem, "description": "The weather service refuses our requests for now"},
     504: {"model": Problem, "description": "The weather service took too long"},
 }
 UNKNOWN_CITY: Responses = {404: {"model": Problem, "description": "No such place"}}
 
-router = APIRouter(prefix="/weather", tags=["weather"], responses=COMMON_ERRORS)
+router = APIRouter(
+    prefix="/weather",
+    tags=["weather"],
+    responses=COMMON_ERRORS,
+    dependencies=[Depends(limit_weather_requests)],
+)
 
 
-def weather_meta(meta: Meta, units: Units, fetched_at: datetime) -> WeatherMeta:
-    return WeatherMeta(request_id=meta.request_id, units=units, fetched_at=fetched_at)
+def weather_meta(
+    meta: Meta, units: Units, report: WeatherReport[CurrentWeather] | WeatherReport[DailyForecast]
+) -> WeatherMeta:
+    return WeatherMeta(
+        request_id=meta.request_id,
+        units=units,
+        fetched_at=report.weather.fetched_at,
+        stale=report.is_stale,
+    )
 
 
 @router.get("/search", summary="Find places by name")
@@ -48,10 +60,10 @@ async def get_current(
 ) -> WeatherEnvelope[CurrentWeatherResponse]:
     """Send either `city`, or both `lat` and `lon`. Many cities share a name, so prefer the
     coordinates of a search result."""
-    place, weather = await service.get_current(query.where, query.units)
+    report = await service.get_current(query.where, query.units)
     return WeatherEnvelope(
-        data=CurrentWeatherResponse.from_domain(place, weather),
-        meta=weather_meta(meta, query.units, weather.fetched_at),
+        data=CurrentWeatherResponse.from_domain(report.place, report.weather),
+        meta=weather_meta(meta, query.units, report),
     )
 
 
@@ -60,8 +72,8 @@ async def get_forecast(
     query: Annotated[WeatherQuery, Query()], service: WeatherServiceDep, meta: MetaDep
 ) -> WeatherEnvelope[ForecastResponse]:
     """Each day has a summary and its three-hour steps. Takes the same parameters as `current`."""
-    place, forecast = await service.get_forecast(query.where, query.units)
+    report = await service.get_forecast(query.where, query.units)
     return WeatherEnvelope(
-        data=ForecastResponse.from_domain(place, forecast),
-        meta=weather_meta(meta, query.units, forecast.fetched_at),
+        data=ForecastResponse.from_domain(report.place, report.weather),
+        meta=weather_meta(meta, query.units, report),
     )

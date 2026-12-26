@@ -1,15 +1,20 @@
-"""The Redis connection. Weather caching is built on top of it in a later phase."""
+"""The Redis connection, and how the application copes without it."""
+
+import time
+from collections.abc import Awaitable, Callable
 
 import structlog
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
-from redis.exceptions import RedisError
+from redis.exceptions import MaxConnectionsError, RedisError, ResponseError
 
 from app.core.config import Settings
 
 # Redis is an optimisation, so a slow Redis must never make a request slower than having none.
 TIMEOUT_SECONDS = 0.25
+# Otherwise every command during an outage would wait for that timeout.
+PAUSE_SECONDS = 30.0
 
 logger = structlog.get_logger(__name__)
 
@@ -33,3 +38,26 @@ async def is_redis_reachable(redis: Redis) -> bool:
         logger.warning("redis_unreachable", error=type(error).__name__)
         return False
     return True
+
+
+class OptionalRedis:
+    """Redis for callers that can do without it. After a failure it is left alone for a while."""
+
+    def __init__(self, redis: Redis, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self._redis = redis
+        self._clock = clock
+        self._paused_until = 0.0
+
+    async def attempt[T](self, command: Callable[[Redis], Awaitable[T]]) -> T | None:
+        """The command's result, or None when Redis could not give one."""
+        if self._clock() < self._paused_until:
+            return None
+        try:
+            return await command(self._redis)
+        except (ResponseError, MaxConnectionsError) as error:
+            # Redis refused one command, or we are briefly out of connections. It is not down.
+            logger.warning("redis_command_failed", error=type(error).__name__)
+        except (OSError, RedisError) as error:
+            self._paused_until = self._clock() + PAUSE_SECONDS
+            logger.warning("redis_paused", error=type(error).__name__, seconds=PAUSE_SECONDS)
+        return None

@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from functools import partial
 
 import httpx
 from fastapi import FastAPI
@@ -10,11 +11,18 @@ from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.openapi import document_problem_media_type
 from app.api.v1.router import router
-from app.cache.client import create_redis
+from app.cache.client import OptionalRedis, create_redis
+from app.cache.store import RedisCache
 from app.core.config import Settings
 from app.core.database import create_engine, create_session_factory
 from app.core.logging import configure_logging
+from app.core.rate_limit import RateLimiter
 from app.providers.openweather.client import OpenWeatherClient, create_http_client
+from app.services.weather import WeatherService
+
+WEATHER_REQUESTS_PER_MINUTE = 60  # for each address
+# The free plan allows 60. The rest is a margin for calls that OpenWeather counts differently.
+OPENWEATHER_CALLS_PER_MINUTE = 50
 
 
 def create_app(
@@ -37,7 +45,15 @@ def create_app(
         openweather = create_http_client(
             settings.openweather_api_key, transport=openweather_transport
         )
-        app.state.weather_provider = OpenWeatherClient(openweather)
+        optional_redis = OptionalRedis(app.state.redis)
+        budget = RateLimiter(optional_redis, name="openweather", limit=OPENWEATHER_CALLS_PER_MINUTE)
+        app.state.weather_limiter = RateLimiter(
+            optional_redis, name="weather", limit=WEATHER_REQUESTS_PER_MINUTE
+        )
+        app.state.weather_service = WeatherService(
+            OpenWeatherClient(openweather, take_from_budget=partial(budget.take, "all")),
+            RedisCache(optional_redis),
+        )
         try:
             yield
         finally:

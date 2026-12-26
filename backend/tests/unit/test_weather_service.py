@@ -1,8 +1,21 @@
+import asyncio
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import pytest
 
-from app.domain.errors import CityNotFound
+from app.cache.entries import Entry
+from app.cache.store import Cached
+from app.domain.errors import (
+    CityNotFound,
+    DomainError,
+    ProviderBadResponse,
+    ProviderError,
+    ProviderMisconfigured,
+    ProviderQuotaExceeded,
+    ProviderTimeout,
+    ProviderUnavailable,
+)
 from app.domain.weather import (
     Condition,
     ConditionCode,
@@ -49,16 +62,20 @@ class FakeProvider:
 
     def __init__(self, places: list[Place]) -> None:
         self.places = places
+        self.place_requests = 0
         self.weather_requests: list[tuple[Coordinates, Units]] = []
+        self.failure: ProviderError | None = None
 
     async def search_places(self, text: str) -> list[Place]:
+        self.place_requests += 1
         return self.places
 
     async def find_place(self, coordinates: Coordinates) -> Place | None:
+        self.place_requests += 1
         return self.places[0] if self.places else None
 
     async def get_current(self, coordinates: Coordinates, units: Units) -> CurrentWeather:
-        self.weather_requests.append((coordinates, units))
+        await self._request(coordinates, units)
         return CurrentWeather(
             observed_at=NOW,
             condition=Condition("rain", "light rain", is_day=False),
@@ -75,40 +92,174 @@ class FakeProvider:
         )
 
     async def get_forecast(self, coordinates: Coordinates, units: Units) -> Forecast:
-        self.weather_requests.append((coordinates, units))
+        await self._request(coordinates, units)
         return Forecast(steps=steps_from(NOW), utc_offset_seconds=0, fetched_at=NOW)
 
+    async def _request(self, coordinates: Coordinates, units: Units) -> None:
+        self.weather_requests.append((coordinates, units))
+        await asyncio.sleep(0)  # Gives other requests a turn, as the network would.
+        if self.failure is not None:
+            raise self.failure
 
-async def test_a_city_name_uses_the_first_match() -> None:
-    provider = FakeProvider([DUBLIN, DUBLIN_OHIO])
 
-    place, _ = await WeatherService(provider).get_current("Dublin", "metric")
+class FakeCache:
+    """A dictionary that matches the Cache protocol. Entries age only when a test says so."""
 
-    assert place == DUBLIN
+    def __init__(self) -> None:
+        self.entries: dict[str, Any] = {}
+        self.weather_is_fresh = True
+
+    async def get[T](self, entry: Entry[T]) -> Cached[T] | None:
+        if entry.key not in self.entries:
+            return None
+        is_fresh = self.weather_is_fresh or entry.kind not in {"current", "forecast"}
+        return Cached(self.entries[entry.key], is_fresh)
+
+    async def set[T](self, entry: Entry[T], value: T) -> None:
+        self.entries[entry.key] = value
+
+
+@pytest.fixture
+def provider() -> FakeProvider:
+    return FakeProvider([DUBLIN, DUBLIN_OHIO])
+
+
+@pytest.fixture
+def cache() -> FakeCache:
+    return FakeCache()
+
+
+@pytest.fixture
+def service(provider: FakeProvider, cache: FakeCache) -> WeatherService:
+    return WeatherService(provider, cache)
+
+
+async def test_a_city_name_uses_the_first_match(
+    service: WeatherService, provider: FakeProvider
+) -> None:
+    report = await service.get_current("Dublin", "metric")
+
+    assert report.place == DUBLIN
     assert provider.weather_requests == [(DUBLIN.coordinates, "metric")]
 
 
-async def test_coordinates_stay_as_the_client_sent_them() -> None:
+async def test_coordinates_stay_as_the_client_sent_them(
+    service: WeatherService, provider: FakeProvider
+) -> None:
     """The nearest named place is slightly elsewhere, but a favourite must keep matching."""
     asked = Coordinates(53.35, -6.27)
-    provider = FakeProvider([DUBLIN])
 
-    place, _ = await WeatherService(provider).get_forecast(asked, "imperial")
+    report = await service.get_forecast(asked, "imperial")
 
-    assert (place.name, place.coordinates) == ("Dublin", asked)
+    assert (report.place.name, report.place.coordinates) == ("Dublin", asked)
     assert provider.weather_requests == [(asked, "imperial")]
 
 
 @pytest.mark.parametrize("where", ["Dublinn", Coordinates(0, -30)])
 async def test_an_unknown_place_is_an_error_and_costs_no_weather_call(
-    where: str | Coordinates,
+    service: WeatherService, provider: FakeProvider, where: str | Coordinates
 ) -> None:
-    provider = FakeProvider([])
+    provider.places = []
 
-    with pytest.raises(CityNotFound):
-        await WeatherService(provider).get_current(where, "metric")
+    for _ in range(2):
+        with pytest.raises(CityNotFound):
+            await service.get_current(where, "metric")
 
     assert provider.weather_requests == []
+    assert provider.place_requests == 1  # The empty answer is remembered too.
+
+
+@pytest.mark.parametrize("where", ["Dublin", DUBLIN.coordinates])
+async def test_a_repeated_request_makes_no_calls(
+    service: WeatherService, provider: FakeProvider, where: str | Coordinates
+) -> None:
+    first = await service.get_current(where, "metric")
+
+    second = await service.get_current(where, "metric")
+
+    assert second == first
+    assert not second.is_stale
+    assert (provider.place_requests, len(provider.weather_requests)) == (1, 1)
+
+
+async def test_current_and_forecast_and_units_are_cached_apart(
+    service: WeatherService, provider: FakeProvider
+) -> None:
+    for _ in range(2):
+        for units in ("metric", "imperial"):
+            await service.get_current("Dublin", units)
+            await service.get_forecast("Dublin", units)
+
+    assert (provider.place_requests, len(provider.weather_requests)) == (1, 4)
+
+
+async def test_search_and_weather_share_the_place_lookup(
+    service: WeatherService, provider: FakeProvider
+) -> None:
+    await service.search("Dublin")
+    await service.get_current("dublin ", "metric")
+
+    assert provider.place_requests == 1
+
+
+async def test_simultaneous_requests_share_the_calls(
+    service: WeatherService, provider: FakeProvider
+) -> None:
+    await asyncio.gather(*(service.get_current("Dublin", "metric") for _ in range(10)))
+
+    assert (provider.place_requests, len(provider.weather_requests)) == (1, 1)
+
+
+async def test_old_weather_is_replaced(
+    service: WeatherService, provider: FakeProvider, cache: FakeCache
+) -> None:
+    await service.get_current("Dublin", "metric")
+    cache.weather_is_fresh = False
+
+    report = await service.get_current("Dublin", "metric")
+
+    assert not report.is_stale
+    assert len(provider.weather_requests) == 2
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ProviderTimeout,
+        ProviderUnavailable,
+        ProviderBadResponse,
+        ProviderQuotaExceeded,
+        ProviderMisconfigured,
+    ],
+)
+async def test_old_weather_is_better_than_an_error(
+    service: WeatherService,
+    provider: FakeProvider,
+    cache: FakeCache,
+    failure: type[ProviderError],
+) -> None:
+    current = await service.get_current("Dublin", "metric")
+    await service.get_forecast("Dublin", "metric")
+    cache.weather_is_fresh = False
+    provider.failure = failure()
+
+    stale = await service.get_current("Dublin", "metric")
+
+    assert stale.is_stale
+    assert stale.weather == current.weather
+    assert (await service.get_forecast("Dublin", "metric")).is_stale
+
+
+async def test_without_old_weather_the_failure_is_reported(
+    service: WeatherService, provider: FakeProvider
+) -> None:
+    await service.get_current("Dublin", "metric")
+    provider.failure = ProviderTimeout()
+
+    with pytest.raises(DomainError) as error:
+        await service.get_current("Dublin", "imperial")
+
+    assert isinstance(error.value, ProviderTimeout)
 
 
 def test_steps_are_grouped_into_five_days() -> None:

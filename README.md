@@ -3,8 +3,8 @@
 A weather platform with a reusable FastAPI backend and, from Phase 9, a React frontend.
 
 **Status:** in development. The backend has settings, structured logs, one error format,
-a health check, live weather from OpenWeather, and the database tables with their migrations.
-Caching, accounts and the web app are not built yet.
+a health check, live weather from OpenWeather with a Redis cache, and the database tables with their
+migrations. Accounts and the web app are not built yet.
 
 ## Run the backend
 
@@ -44,18 +44,48 @@ Errors are `application/problem+json`, and clients should branch on `code`:
 | --- | --- | --- |
 | 404 | `city_not_found` | No such place |
 | 422 | `validation_error` | A parameter is missing or invalid |
+| 429 | `rate_limited` | More than 60 weather requests in a minute from one address. `Retry-After` says when to try again |
 | 502 | `provider_unavailable` | OpenWeather cannot be reached, or failed |
 | 502 | `provider_bad_response` | OpenWeather sent something unexpected |
 | 503 | `provider_quota_exceeded` | Too many calls. `Retry-After` says when to try again |
 | 503 | `provider_misconfigured` | OpenWeather refuses the API key |
 | 504 | `provider_timeout` | OpenWeather took too long |
 
+## Caching
+
+Weather is stored in Redis, so a repeated request is answered without calling OpenWeather.
+
+| What | Fresh for | Kept for |
+| --- | --- | --- |
+| Current weather | 10 minutes | 1 hour |
+| Forecast | 30 minutes | 3 hours |
+| Places | 30 days | 30 days |
+| A search without a match | 10 minutes | 10 minutes |
+
+- **Keys** contain the coordinates and the units, for example
+  `atmos:v1:current:53.3498:-6.2603:metric`.
+- **Expiry** is automatic. Weather that is no longer fresh is fetched again, and Redis deletes it
+  when its time is up. Nothing has to be cleared by hand.
+- **When OpenWeather fails**, weather that is still kept is returned with `meta.stale` set to `true`.
+  `meta.fetched_at` says how old it is.
+- **When Redis fails**, every request goes to OpenWeather, and Redis is tried again after 30 seconds.
+- **At most 50 calls a minute** go to OpenWeather, because its free plan allows 60.
+
+To watch it work, set `LOG_LEVEL=DEBUG` and look for `cache_hit` and `cache_miss`. To see or empty
+the cache, run these from the repository root:
+
+```bash
+docker compose exec redis redis-cli --scan --pattern "atmos:*"
+docker compose exec redis redis-cli flushdb
+```
+
 ## Check the code
 
 Tests never call OpenWeather and need no real key.
 
 The integration tests use the PostgreSQL and Redis containers started above. Each test that needs
-tables creates its own temporary database, so your development data is never touched.
+tables creates its own temporary database, and Redis tests use database 15 instead of 0, so your
+development data is never touched.
 
 ```bash
 cd backend
@@ -65,7 +95,8 @@ uv run ruff format --check .
 uv run mypy
 ```
 
-To use other servers, set `TEST_DATABASE_URL` and `TEST_REDIS_URL`.
+To use other servers, set `TEST_DATABASE_URL` and `TEST_REDIS_URL`. The tests delete every key that
+starts with `atmos:` in that Redis database.
 
 ## Change the database
 
@@ -106,13 +137,13 @@ start when a required one is missing or malformed.
 ```text
 backend/app/
   main.py      builds the application, opens and closes connections
-  core/        settings, logging, database engine and sessions
+  core/        settings, logging, rate limits, database engine and sessions
   models/      database tables
   api/         routes, error handlers, request IDs
   services/    business rules, with no knowledge of HTTP
   domain/      our own types and errors
   providers/   OpenWeather client, and the interface any weather source must match
-  cache/       Redis client
+  cache/       Redis client, cache keys and lifetimes
   schemas/     public response shapes
 backend/alembic/
   versions/    one file per change to the tables

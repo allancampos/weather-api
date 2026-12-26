@@ -1,4 +1,4 @@
-"""A throwaway database, built by the real migrations, for tests that read or write tables."""
+"""A throwaway database, built by the real migrations, and a Redis without our keys."""
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
@@ -8,10 +8,12 @@ from uuid import uuid4
 import pytest
 from alembic.config import Config
 from pydantic import SecretStr
+from redis.asyncio import Redis
 from sqlalchemy import URL, make_url, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from alembic import command
+from app.cache.client import create_redis
 from app.core.config import Settings
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -58,3 +60,13 @@ async def session(migrated_database: Settings) -> AsyncIterator[AsyncSession]:
     async with AsyncSession(engine, expire_on_commit=False) as session:
         yield session
     await engine.dispose()
+
+
+@pytest.fixture
+async def redis(settings: Settings) -> AsyncIterator[Redis]:
+    """Without the keys that an earlier test left behind."""
+    redis = create_redis(settings)
+    if left_behind := [key async for key in redis.scan_iter("atmos:*")]:
+        await redis.delete(*left_behind)
+    yield redis
+    await redis.aclose()

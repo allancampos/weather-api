@@ -1,9 +1,6 @@
 """GET /health against real PostgreSQL and Redis, and with each of them failing."""
 
-import asyncio
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
@@ -13,6 +10,7 @@ from sqlalchemy import make_url
 
 from app.core.config import Settings
 from app.main import create_app
+from tests.silent_server import silent_server
 
 CLOSED_PORT = 1
 
@@ -26,21 +24,6 @@ async def get_health(settings: Settings, **overrides: str) -> httpx.Response:
         httpx.AsyncClient(transport=transport, base_url="http://test") as client,
     ):
         return await client.get("/api/v1/health")
-
-
-@asynccontextmanager
-async def silent_server() -> AsyncIterator[int]:
-    """Accept connections and never answer, like a frozen service."""
-
-    async def hold(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await reader.read()
-        writer.close()
-
-    server = await asyncio.start_server(hold, "127.0.0.1", 0)
-    try:
-        yield server.sockets[0].getsockname()[1]
-    finally:
-        server.close()
 
 
 async def test_healthy(settings: Settings) -> None:

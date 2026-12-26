@@ -197,6 +197,9 @@ class ForecastResponse(BaseModel):
 class WeatherMeta(Meta):
     units: Units
     fetched_at: datetime = Field(description="When we got this from the weather service")
+    stale: bool = Field(
+        description="True when the weather service failed and this is the last weather we have"
+    )
 
 
 class WeatherEnvelope[DataT](Envelope[DataT]):

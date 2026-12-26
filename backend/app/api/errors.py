@@ -1,7 +1,7 @@
 """Turns every failure into one response format: application/problem+json (RFC 9457)."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -18,6 +18,7 @@ from app.domain.errors import (
     ProviderQuotaExceeded,
     ProviderTimeout,
     ProviderUnavailable,
+    RateLimited,
 )
 from app.schemas.common import InvalidField, Problem
 
@@ -32,7 +33,6 @@ class HttpError:
     # Leave this out only when the error's own message was written for clients, because the client
     # then gets that message. Fixed text cannot leak anything.
     detail: str = ""
-    headers: Mapping[str, str] = field(default_factory=dict)
 
 
 INTERNAL_ERROR = HttpError(
@@ -49,6 +49,12 @@ DOMAIN_ERRORS: dict[type[DomainError], HttpError] = {
         "database_unavailable",
         "Service unavailable",
         "The database cannot be reached.",
+    ),
+    RateLimited: HttpError(
+        HTTPStatus.TOO_MANY_REQUESTS,
+        "rate_limited",
+        "Too many requests",
+        "You have sent too many requests. Wait for the time in Retry-After, then try again.",
     ),
     CityNotFound: HttpError(HTTPStatus.NOT_FOUND, "city_not_found", "City not found"),
     ProviderTimeout: HttpError(
@@ -74,8 +80,6 @@ DOMAIN_ERRORS: dict[type[DomainError], HttpError] = {
         "provider_quota_exceeded",
         "Too many weather requests",
         "The limit for weather requests has been reached. Try again in a minute.",
-        # OpenWeather counts calls per minute.
-        headers={"Retry-After": "60"},
     ),
     ProviderMisconfigured: HttpError(
         HTTPStatus.SERVICE_UNAVAILABLE,
@@ -126,13 +130,14 @@ async def handle_domain_error(request: Request, error: DomainError) -> JSONRespo
     mapped = DOMAIN_ERRORS.get(type(error))
     if mapped is None:
         raise error
+    wait = error.retry_after_seconds
     return problem_response(
         status=mapped.status,
         code=mapped.code,
         title=mapped.title,
         detail=mapped.detail or str(error),
         request_id=request.state.request_id,
-        headers=mapped.headers,
+        headers=None if wait is None else {"Retry-After": str(wait)},
     )
 
 

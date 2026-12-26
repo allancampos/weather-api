@@ -47,10 +47,26 @@ def openweather() -> FakeOpenWeather:
     return FakeOpenWeather()
 
 
+class Budget:
+    """How many seconds to wait before the next call. Zero means go ahead."""
+
+    wait = 0.0
+    asked = 0
+
+    async def __call__(self) -> float:
+        self.asked += 1
+        return self.wait
+
+
 @pytest.fixture
-async def client(openweather: FakeOpenWeather) -> AsyncIterator[OpenWeatherClient]:
+def budget() -> Budget:
+    return Budget()
+
+
+@pytest.fixture
+async def client(openweather: FakeOpenWeather, budget: Budget) -> AsyncIterator[OpenWeatherClient]:
     async with create_http_client(SecretStr(API_KEY), transport=openweather.transport) as http:
-        yield OpenWeatherClient(http)
+        yield OpenWeatherClient(http, take_from_budget=budget)
 
 
 async def test_search_sends_the_text_and_returns_every_match(
@@ -179,6 +195,29 @@ async def test_each_failure_has_its_own_error(
         await client.get_current(DUBLIN_AT, "metric")
 
     assert len(openweather.requests) == calls
+
+
+async def test_nothing_is_sent_when_the_budget_is_spent(
+    client: OpenWeatherClient, openweather: FakeOpenWeather, budget: Budget
+) -> None:
+    budget.wait = 12.3
+
+    with pytest.raises(ProviderQuotaExceeded) as error:
+        await client.get_current(DUBLIN_AT, "metric")
+
+    assert error.value.retry_after_seconds == 13
+    assert openweather.requests == []
+
+
+async def test_a_retry_costs_budget_too(
+    client: OpenWeatherClient, openweather: FakeOpenWeather, budget: Budget
+) -> None:
+    openweather.reply(CURRENT, httpx.Response(503))
+
+    with pytest.raises(ProviderUnavailable):
+        await client.get_current(DUBLIN_AT, "metric")
+
+    assert budget.asked == 2
 
 
 async def test_a_rejected_key_is_logged_as_an_error(

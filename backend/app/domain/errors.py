@@ -3,9 +3,14 @@
 Nothing here knows about HTTP. app/api/errors.py decides which status each error becomes.
 """
 
+from math import ceil
+
 
 class DomainError(Exception):
     """Base class for expected failures that a client should be told about."""
+
+    # Set when waiting this long is likely to help.
+    retry_after_seconds: int | None = None
 
 
 class DatabaseUnavailable(DomainError):
@@ -19,21 +24,37 @@ class CityNotFound(DomainError):
         super().__init__(f"No place matches '{wanted}'.")
 
 
-class ProviderTimeout(DomainError):
+class RateLimited(DomainError):
+    """One client asks for too much."""
+
+    def __init__(self, wait_seconds: float) -> None:
+        super().__init__()
+        self.retry_after_seconds = ceil(wait_seconds)
+
+
+class ProviderError(DomainError):
+    """The weather provider gave us no weather. Older weather can be used instead."""
+
+
+class ProviderTimeout(ProviderError):
     """The weather provider took too long."""
 
 
-class ProviderUnavailable(DomainError):
+class ProviderUnavailable(ProviderError):
     """The weather provider cannot be reached, or failed."""
 
 
-class ProviderBadResponse(DomainError):
+class ProviderBadResponse(ProviderError):
     """The weather provider answered with something we do not understand."""
 
 
-class ProviderQuotaExceeded(DomainError):
+class ProviderQuotaExceeded(ProviderError):
     """We have used up the calls that the weather provider allows."""
 
+    def __init__(self, wait_seconds: float = 60) -> None:  # OpenWeather counts per minute.
+        super().__init__()
+        self.retry_after_seconds = ceil(wait_seconds)
 
-class ProviderMisconfigured(DomainError):
+
+class ProviderMisconfigured(ProviderError):
     """The weather provider refuses our API key."""

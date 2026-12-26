@@ -2,7 +2,7 @@
 
 import asyncio
 import random
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from http import HTTPStatus
 
@@ -49,10 +49,16 @@ def create_http_client(
 
 
 class OpenWeatherClient:
-    """A WeatherProvider."""
+    """A WeatherProvider.
 
-    def __init__(self, http: httpx.AsyncClient) -> None:
+    take_from_budget is asked before every call. It returns 0, or the seconds to wait first.
+    """
+
+    def __init__(
+        self, http: httpx.AsyncClient, *, take_from_budget: Callable[[], Awaitable[float]]
+    ) -> None:
         self._http = http
+        self._take_from_budget = take_from_budget
 
     async def search_places(self, text: str) -> list[Place]:
         response = await self._get("/geo/1.0/direct", {"q": text, "limit": MAX_PLACES})
@@ -82,6 +88,9 @@ class OpenWeatherClient:
             return await self._attempt(path, params)
 
     async def _attempt(self, path: str, params: dict[str, str | float]) -> httpx.Response:
+        if wait := await self._take_from_budget():
+            logger.warning("openweather_budget_spent", path=path)
+            raise ProviderQuotaExceeded(wait)
         try:
             response = await self._http.get(path, params=params)
         except httpx.TimeoutException as error:

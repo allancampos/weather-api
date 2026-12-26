@@ -118,3 +118,11 @@ class DailyForecast:
     days: Sequence[ForecastDay]
     utc_offset_seconds: int
     fetched_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class WeatherReport[WeatherT: (CurrentWeather, DailyForecast)]:
+    place: Place
+    weather: WeatherT
+    # True when the provider failed and this is the last weather we got from it.
+    is_stale: bool
