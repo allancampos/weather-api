@@ -17,10 +17,13 @@ from app.core.config import Settings
 from app.core.database import create_engine, create_session_factory
 from app.core.logging import configure_logging
 from app.core.rate_limit import RateLimiter
+from app.core.security import AccessTokens, PasswordHasher
 from app.providers.openweather.client import OpenWeatherClient, create_http_client
 from app.services.weather import WeatherService
 
 WEATHER_REQUESTS_PER_MINUTE = 60  # for each address
+LOGINS_PER_MINUTE = 5  # for each email, from one address
+PASSWORD_REQUESTS_PER_MINUTE = 20  # logins and registrations together, for each address
 # The free plan allows 60. The rest is a margin for calls that OpenWeather counts differently.
 OPENWEATHER_CALLS_PER_MINUTE = 50
 
@@ -50,6 +53,12 @@ def create_app(
         app.state.weather_limiter = RateLimiter(
             optional_redis, name="weather", limit=WEATHER_REQUESTS_PER_MINUTE
         )
+        app.state.login_limiter = RateLimiter(optional_redis, name="login", limit=LOGINS_PER_MINUTE)
+        app.state.password_limiter = RateLimiter(
+            optional_redis, name="password", limit=PASSWORD_REQUESTS_PER_MINUTE
+        )
+        app.state.password_hasher = PasswordHasher()
+        app.state.access_tokens = AccessTokens(settings.jwt_secret.get_secret_value())
         app.state.weather_service = WeatherService(
             OpenWeatherClient(openweather, take_from_budget=partial(budget.take, "all")),
             RedisCache(optional_redis),

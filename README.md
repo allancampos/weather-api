@@ -3,8 +3,8 @@
 A weather platform with a reusable FastAPI backend and, from Phase 9, a React frontend.
 
 **Status:** in development. The backend has settings, structured logs, one error format,
-a health check, live weather from OpenWeather with a Redis cache, and the database tables with their
-migrations. Accounts and the web app are not built yet.
+a health check, live weather from OpenWeather with a Redis cache, user accounts with login, and the
+database tables with their migrations. Favourites, search history and the web app are not built yet.
 
 ## Run the backend
 
@@ -13,7 +13,7 @@ You need [uv](https://docs.astral.sh/uv/), Docker and a free
 missing. A new key can take up to two hours to start working.
 
 ```bash
-cp .env.example .env               # then fill in OPENWEATHER_API_KEY
+cp .env.example .env               # then fill in OPENWEATHER_API_KEY and JWT_SECRET
 docker compose up -d --wait        # PostgreSQL and Redis
 
 cd backend
@@ -51,6 +51,46 @@ Errors are `application/problem+json`, and clients should branch on `code`:
 | 503 | `provider_misconfigured` | OpenWeather refuses the API key |
 | 504 | `provider_timeout` | OpenWeather took too long |
 
+## Accounts
+
+All paths start with `/api/v1`.
+
+| Endpoint | Needs | Returns |
+| --- | --- | --- |
+| `POST /auth/register` | `email`, and a `password` of 12 to 128 characters | 201 and the new user |
+| `POST /auth/login` | `email` and `password` | 200 and the tokens |
+| `POST /auth/refresh` | Refresh token | 200 and new tokens |
+| `POST /auth/logout` | Refresh token | 204, also without a session |
+| `GET /users/me` | Access token | 200 and your profile |
+
+Login gives two tokens:
+
+| | Access token | Refresh token |
+| --- | --- | --- |
+| Used for | Protected endpoints, as `Authorization: Bearer …` | Getting the next access token |
+| Valid for | 15 minutes | 14 days, or until it is used |
+| Format | Signed JWT | Random text, stored as a hash |
+
+- **Browsers** get the refresh token in an `HttpOnly` cookie, which scripts cannot read. The cookie is
+  `Secure`, so it needs HTTPS. Chrome and Firefox also accept it on `localhost`.
+- **Native apps** send `X-Client-Type: native` at login and get the refresh token in the body. They
+  send it back as `{"refresh_token": "…"}`.
+- **A used refresh token** works for 10 more seconds. After that, using it again ends the session,
+  because someone may have stolen it.
+- **After logout**, an access token still works until its 15 minutes are over.
+- **Proxies** must pass on the original `Host` header. Requests under `/auth` are refused when the
+  browser's `Origin` does not match it.
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 401 | `invalid_credentials` | Wrong email or password |
+| 401 | `invalid_refresh_token` | The session has ended. Log in again |
+| 401 | `not_authenticated` | The access token is missing, invalid or expired |
+| 403 | `cross_origin_request` | The request came from a page on another website |
+| 409 | `email_taken` | The email has an account already |
+| 429 | `rate_limited` | More than 5 logins a minute for one email, or 20 logins and registrations a minute, from one address |
+| 503 | `database_unavailable` | PostgreSQL cannot be reached |
+
 ## Caching
 
 Weather is stored in Redis, so a repeated request is answered without calling OpenWeather.
@@ -81,7 +121,7 @@ docker compose exec redis redis-cli flushdb
 
 ## Check the code
 
-Tests never call OpenWeather and need no real key.
+Tests never call OpenWeather and need no real key or secret.
 
 The integration tests use the PostgreSQL and Redis containers started above. Each test that needs
 tables creates its own temporary database, and Redis tests use database 15 instead of 0, so your
@@ -129,6 +169,7 @@ start when a required one is missing or malformed.
 | `DATABASE_URL` | Yes | | PostgreSQL address, starting with `postgresql+asyncpg://` |
 | `REDIS_URL` | Yes | | Redis address, starting with `redis://` or `rediss://` |
 | `OPENWEATHER_API_KEY` | Yes | | Sent only from the backend to OpenWeather, and never logged |
+| `JWT_SECRET` | Yes | | Signs the access tokens. At least 32 bytes |
 | `APP_ENV` | No | `development` | `development`, `test` or `production`. Production logs are JSON |
 | `LOG_LEVEL` | No | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
 
@@ -136,18 +177,19 @@ start when a required one is missing or malformed.
 
 ```text
 backend/app/
-  main.py      builds the application, opens and closes connections
-  core/        settings, logging, rate limits, database engine and sessions
-  models/      database tables
-  api/         routes, error handlers, request IDs
-  services/    business rules, with no knowledge of HTTP
-  domain/      our own types and errors
-  providers/   OpenWeather client, and the interface any weather source must match
-  cache/       Redis client, cache keys and lifetimes
-  schemas/     public response shapes
+  main.py        builds the application, opens and closes connections
+  core/          settings, logging, passwords and tokens, rate limits, database engine and sessions
+  models/        database tables
+  api/           routes, error handlers, request IDs
+  services/      business rules, with no knowledge of HTTP
+  repositories/  database queries
+  domain/        our own types and errors
+  providers/     OpenWeather client, and the interface any weather source must match
+  cache/         Redis client, cache keys and lifetimes
+  schemas/       public response shapes
 backend/alembic/
-  versions/    one file per change to the tables
+  versions/      one file per change to the tables
 backend/tests/
-  unit/        no network
-  integration/ real PostgreSQL and Redis
+  unit/          no network
+  integration/   real PostgreSQL and Redis
 ```

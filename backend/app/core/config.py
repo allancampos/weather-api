@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     database_url: SecretStr
     redis_url: SecretStr
     openweather_api_key: SecretStr = Field(min_length=1)
+    jwt_secret: SecretStr
 
     @field_validator("database_url")
     @classmethod
@@ -41,4 +42,12 @@ class Settings(BaseSettings):
     def require_redis_scheme(cls, value: SecretStr) -> SecretStr:
         if not value.get_secret_value().startswith(("redis://", "rediss://")):
             raise ValueError("must start with redis:// or rediss://")
+        return value
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def require_long_secret(cls, value: SecretStr) -> SecretStr:
+        # Anyone with a login token can try secrets against it on their own computer.
+        if len(value.get_secret_value().encode()) < 32:
+            raise ValueError("must be at least 32 bytes long")
         return value

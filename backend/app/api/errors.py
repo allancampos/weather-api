@@ -11,8 +11,13 @@ from starlette.exceptions import HTTPException
 
 from app.domain.errors import (
     CityNotFound,
+    CrossOriginRequest,
     DatabaseUnavailable,
     DomainError,
+    EmailTaken,
+    InvalidCredentials,
+    InvalidRefreshToken,
+    NotAuthenticated,
     ProviderBadResponse,
     ProviderMisconfigured,
     ProviderQuotaExceeded,
@@ -55,6 +60,36 @@ DOMAIN_ERRORS: dict[type[DomainError], HttpError] = {
         "rate_limited",
         "Too many requests",
         "You have sent too many requests. Wait for the time in Retry-After, then try again.",
+    ),
+    EmailTaken: HttpError(
+        HTTPStatus.CONFLICT,
+        "email_taken",
+        "Email already used",
+        "An account with this email address exists already. Log in instead.",
+    ),
+    InvalidCredentials: HttpError(
+        HTTPStatus.UNAUTHORIZED,
+        "invalid_credentials",
+        "Login failed",
+        "The email address or the password is wrong.",
+    ),
+    InvalidRefreshToken: HttpError(
+        HTTPStatus.UNAUTHORIZED,
+        "invalid_refresh_token",
+        "Session ended",
+        "This session has ended. Log in again.",
+    ),
+    NotAuthenticated: HttpError(
+        HTTPStatus.UNAUTHORIZED,
+        "not_authenticated",
+        "Login needed",
+        "Send a valid access token. If yours has expired, get a new one from /auth/refresh.",
+    ),
+    CrossOriginRequest: HttpError(
+        HTTPStatus.FORBIDDEN,
+        "cross_origin_request",
+        "Request refused",
+        "Requests from other websites are not allowed here.",
     ),
     CityNotFound: HttpError(HTTPStatus.NOT_FOUND, "city_not_found", "City not found"),
     ProviderTimeout: HttpError(
@@ -130,14 +165,18 @@ async def handle_domain_error(request: Request, error: DomainError) -> JSONRespo
     mapped = DOMAIN_ERRORS.get(type(error))
     if mapped is None:
         raise error
-    wait = error.retry_after_seconds
+    headers = {}
+    if error.retry_after_seconds is not None:
+        headers["Retry-After"] = str(error.retry_after_seconds)
+    if mapped.status is HTTPStatus.UNAUTHORIZED:
+        headers["WWW-Authenticate"] = "Bearer"  # HTTP requires every 401 to say what is expected.
     return problem_response(
         status=mapped.status,
         code=mapped.code,
         title=mapped.title,
         detail=mapped.detail or str(error),
         request_id=request.state.request_id,
-        headers=None if wait is None else {"Retry-After": str(wait)},
+        headers=headers,
     )
 
 

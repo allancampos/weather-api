@@ -43,6 +43,7 @@ def empty_database(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Itera
         monkeypatch.setenv("DATABASE_URL", url)
         monkeypatch.setenv("REDIS_URL", settings.redis_url.get_secret_value())
         monkeypatch.setenv("OPENWEATHER_API_KEY", settings.openweather_api_key.get_secret_value())
+        monkeypatch.setenv("JWT_SECRET", settings.jwt_secret.get_secret_value())
         yield settings.model_copy(update={"database_url": SecretStr(url)})
     finally:
         asyncio.run(run_on_server(server, f"DROP DATABASE {name} WITH (FORCE)"))

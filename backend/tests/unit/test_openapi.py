@@ -23,3 +23,24 @@ def test_weather_documents_every_error_it_can_return(settings: Settings) -> None
         assert set(responses) == {"200", "404", "422", "429", "502", "503", "504"}
     # Our own format replaces FastAPI's default description of a 422.
     assert "HTTPValidationError" not in schema["components"]["schemas"]
+
+
+def test_accounts_document_every_error_they_can_return(settings: Settings) -> None:
+    schema = create_app(settings).openapi()
+
+    def statuses(method: str, path: str) -> set[str]:
+        return set(schema["paths"][f"/api/v1{path}"][method]["responses"])
+
+    assert statuses("post", "/auth/register") == {"201", "403", "409", "422", "429", "503"}
+    assert statuses("post", "/auth/login") == {"200", "401", "403", "422", "429", "503"}
+    assert statuses("post", "/auth/refresh") == {"200", "401", "403", "422", "503"}
+    assert statuses("post", "/auth/logout") == {"204", "403", "422", "503"}
+    assert statuses("get", "/users/me") == {"200", "401", "503"}
+
+
+def test_the_documentation_page_knows_which_endpoints_need_a_login(settings: Settings) -> None:
+    schema = create_app(settings).openapi()
+
+    assert schema["components"]["securitySchemes"]["AccessToken"]["scheme"] == "bearer"
+    assert schema["paths"]["/api/v1/users/me"]["get"]["security"] == [{"AccessToken": []}]
+    assert "security" not in schema["paths"]["/api/v1/weather/current"]["get"]

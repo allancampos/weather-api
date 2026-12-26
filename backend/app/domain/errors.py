@@ -32,6 +32,26 @@ class RateLimited(DomainError):
         self.retry_after_seconds = ceil(wait_seconds)
 
 
+class EmailTaken(DomainError):
+    """An account with this email address exists already."""
+
+
+class InvalidCredentials(DomainError):
+    """The email is unknown or the password is wrong. Clients are not told which."""
+
+
+class InvalidRefreshToken(DomainError):
+    """The session has ended: its token is unknown, expired, revoked or used before."""
+
+
+class NotAuthenticated(DomainError):
+    """A valid access token is needed."""
+
+
+class CrossOriginRequest(DomainError):
+    """A page on another website sent this request."""
+
+
 class ProviderError(DomainError):
     """The weather provider gave us no weather. Older weather can be used instead."""
 

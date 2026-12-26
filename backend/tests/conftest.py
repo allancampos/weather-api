@@ -5,6 +5,8 @@ import pytest
 from app.core.config import Settings
 from tests.openweather import API_KEY
 
+JWT_SECRET = "a secret of at least 32 bytes, for tests"
+
 
 @pytest.fixture
 def settings() -> Settings:
@@ -20,4 +22,5 @@ def settings() -> Settings:
         ),
         redis_url=os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15"),
         openweather_api_key=API_KEY,
+        jwt_secret=JWT_SECRET,
     )
