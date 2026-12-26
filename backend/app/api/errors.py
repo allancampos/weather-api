@@ -1,7 +1,7 @@
 """Turns every failure into one response format: application/problem+json (RFC 9457)."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from http import HTTPStatus
 
 from fastapi import FastAPI, Request
@@ -9,7 +9,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from app.domain.errors import DatabaseUnavailable, DomainError
+from app.domain.errors import (
+    CityNotFound,
+    DatabaseUnavailable,
+    DomainError,
+    ProviderBadResponse,
+    ProviderMisconfigured,
+    ProviderQuotaExceeded,
+    ProviderTimeout,
+    ProviderUnavailable,
+)
 from app.schemas.common import InvalidField, Problem
 
 PROBLEM_MEDIA_TYPE = "application/problem+json"
@@ -20,7 +29,10 @@ class HttpError:
     status: HTTPStatus
     code: str
     title: str
-    detail: str
+    # Leave this out only when the error's own message was written for clients, because the client
+    # then gets that message. Fixed text cannot leak anything.
+    detail: str = ""
+    headers: Mapping[str, str] = field(default_factory=dict)
 
 
 INTERNAL_ERROR = HttpError(
@@ -37,6 +49,39 @@ DOMAIN_ERRORS: dict[type[DomainError], HttpError] = {
         "database_unavailable",
         "Service unavailable",
         "The database cannot be reached.",
+    ),
+    CityNotFound: HttpError(HTTPStatus.NOT_FOUND, "city_not_found", "City not found"),
+    ProviderTimeout: HttpError(
+        HTTPStatus.GATEWAY_TIMEOUT,
+        "provider_timeout",
+        "Weather service timed out",
+        "The weather service took too long to answer. Try again.",
+    ),
+    ProviderUnavailable: HttpError(
+        HTTPStatus.BAD_GATEWAY,
+        "provider_unavailable",
+        "Weather service unavailable",
+        "The weather service cannot be reached. Try again in a moment.",
+    ),
+    ProviderBadResponse: HttpError(
+        HTTPStatus.BAD_GATEWAY,
+        "provider_bad_response",
+        "Unexpected weather service response",
+        "The weather service sent a response that could not be read.",
+    ),
+    ProviderQuotaExceeded: HttpError(
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "provider_quota_exceeded",
+        "Too many weather requests",
+        "The limit for weather requests has been reached. Try again in a minute.",
+        # OpenWeather counts calls per minute.
+        headers={"Retry-After": "60"},
+    ),
+    ProviderMisconfigured: HttpError(
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "provider_misconfigured",
+        "Weather service not configured",
+        "Weather is not available because of a problem with our configuration.",
     ),
 }
 
@@ -85,8 +130,9 @@ async def handle_domain_error(request: Request, error: DomainError) -> JSONRespo
         status=mapped.status,
         code=mapped.code,
         title=mapped.title,
-        detail=mapped.detail,
+        detail=mapped.detail or str(error),
         request_id=request.state.request_id,
+        headers=mapped.headers,
     )
 
 

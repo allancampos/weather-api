@@ -11,3 +11,13 @@ def test_errors_are_documented_as_problem_documents(settings: Settings) -> None:
         "application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}
     }
     assert "Problem" in schema["components"]["schemas"]
+
+
+def test_weather_documents_every_error_it_can_return(settings: Settings) -> None:
+    schema = create_app(settings).openapi()
+
+    for path in ("current", "forecast"):
+        responses = schema["paths"][f"/api/v1/weather/{path}"]["get"]["responses"]
+        assert set(responses) == {"200", "404", "422", "502", "503", "504"}
+    # Our own format replaces FastAPI's default description of a 422.
+    assert "HTTPValidationError" not in schema["components"]["schemas"]

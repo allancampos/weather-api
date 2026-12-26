@@ -11,6 +11,7 @@ from app.cache.client import is_redis_reachable
 from app.core.database import is_database_reachable
 from app.schemas.common import Meta
 from app.services.health import HealthService
+from app.services.weather import WeatherService
 
 
 def get_meta(request: Request) -> Meta:
@@ -31,8 +32,13 @@ def get_health_service(request: Request) -> HealthService:
     )
 
 
+def get_weather_service(request: Request) -> WeatherService:
+    return WeatherService(request.app.state.weather_provider)
+
+
 type MetaDep = Annotated[Meta, Depends(get_meta)]
 type HealthServiceDep = Annotated[HealthService, Depends(get_health_service)]
+type WeatherServiceDep = Annotated[WeatherService, Depends(get_weather_service)]
 # scope="function" commits before the response is sent. The default commits afterwards, so a
 # failed commit would reach the client as a success.
 type SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]

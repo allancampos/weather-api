@@ -66,3 +66,5 @@ def configure_logging(*, level: str, json_output: bool) -> None:
     access = logging.getLogger("uvicorn.access")
     access.handlers.clear()
     access.propagate = False
+    # HTTPX logs the full URL of every request, and OpenWeather's API key is part of its URLs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)

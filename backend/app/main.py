@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 
 from app.api.errors import register_error_handlers
@@ -13,10 +14,18 @@ from app.cache.client import create_redis
 from app.core.config import Settings
 from app.core.database import create_engine, create_session_factory
 from app.core.logging import configure_logging
+from app.providers.openweather.client import OpenWeatherClient, create_http_client
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    """Tests pass their own settings. The server passes none, so they come from the environment."""
+def create_app(
+    settings: Settings | None = None,
+    *,
+    openweather_transport: httpx.AsyncBaseTransport | None = None,
+) -> FastAPI:
+    """Tests pass their own settings, and a transport that answers in place of OpenWeather.
+
+    The server passes neither, so settings come from the environment and requests are real.
+    """
     settings = settings or Settings()
     configure_logging(level=settings.log_level, json_output=settings.app_env == "production")
 
@@ -25,9 +34,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.engine = create_engine(settings)
         app.state.session_factory = create_session_factory(app.state.engine)
         app.state.redis = create_redis(settings)
+        openweather = create_http_client(
+            settings.openweather_api_key, transport=openweather_transport
+        )
+        app.state.weather_provider = OpenWeatherClient(openweather)
         try:
             yield
         finally:
+            await openweather.aclose()
             await app.state.redis.aclose()
             await app.state.engine.dispose()
 
