@@ -35,8 +35,11 @@ npm ci
 npm run dev
 ```
 
-Open <http://localhost:5173>. Use that address and not `127.0.0.1`, and use Chrome or Firefox: the
-login cookie needs HTTPS, and those browsers make an exception for `localhost`. Safari may not.
+Open <http://localhost:5173>. Use that address and not `127.0.0.1`: the login cookie needs HTTPS, and
+Chrome and Firefox make an exception for `localhost` only.
+
+Safari makes no exception, so every reload would log you out. Run `npm run dev:https` instead and open
+<https://localhost:5173>. The certificate is made on your own computer, so Safari warns you once.
 
 Vite passes every request under `/api` on to `http://127.0.0.1:8000`. Set `API_URL` for another
 address. The web app never contacts OpenWeather and has no API key.
@@ -89,7 +92,7 @@ Login gives two tokens:
 | Format | Signed JWT | Random text, stored as a hash |
 
 - **Browsers** get the refresh token in an `HttpOnly` cookie, which scripts cannot read. The cookie is
-  `Secure`, so it needs HTTPS. Chrome and Firefox also accept it on `localhost`.
+  `Secure`, so it needs HTTPS. Chrome and Firefox also accept it on `localhost`, Safari does not.
 - **Native apps** send `X-Client-Type: native` at login and get the refresh token in the body. They
   send it back as `{"refresh_token": "…"}`.
 - **A used refresh token** works for 10 more seconds. After that, using it again ends the session,
@@ -207,6 +210,8 @@ own (15, 14, 13 and so on), so `TEST_REDIS_URL` works only without it.
 
 ### The web app
 
+These tests run in Node.js, without a browser or a backend:
+
 ```bash
 cd frontend
 npm test                           # or: npm run test:watch
@@ -223,6 +228,39 @@ that no test expects fails that test.
 `src/api/schema.ts` holds the TypeScript types of the API. After changing a request or response in
 the backend, start it and run `npm run generate:api`. The build then fails wherever the web app no
 longer fits.
+
+### Both together, in real browsers
+
+[Playwright](https://playwright.dev/) opens the built web app in Chromium, Firefox and WebKit, the
+engine of Safari. The backend, PostgreSQL and Redis behind it are real, and only OpenWeather is
+simulated. You need the containers from above, and the browsers once:
+
+```bash
+cd frontend
+npx playwright install             # once, and after updating Playwright
+npm run e2e                        # starts and stops the servers by itself
+npm run e2e -- --project chromium  # one browser only
+npm run e2e -- --ui                # watch each step
+```
+
+- **Your development data is safe.** The tests use ports 8100, 4180 and 4181, a database called
+  `atmos_e2e` that is rebuilt at every start, and Redis database 1.
+- **Every test is a different visitor**, with its own address and account. The tests can run side by
+  side, and the limits per visitor stay switched on.
+- **WebKit runs over HTTPS**, for the reason given under [Run the web app](#run-the-web-app).
+
+### With real weather
+
+The simulated replies are written from OpenWeather's documentation. To check that the real ones match,
+start the backend with your own key and the web app as described at the top, then run:
+
+```bash
+cd frontend
+npm run e2e:live                   # APP_URL=https://localhost:5173 for dev:https
+```
+
+It opens the pages of eight places, creates no account and makes about 25 calls to OpenWeather. It is
+never part of the automated tests.
 
 ## Change the database
 
@@ -278,6 +316,7 @@ backend/alembic/
 backend/tests/
   unit/          no network
   integration/   real PostgreSQL and Redis
+  e2e/           the server behind the browser tests, with simulated weather
 ```
 
 ## Frontend layout
@@ -294,6 +333,7 @@ frontend/src/
   pages/         one file per page
   lib/           plain functions: units, city clocks, sky colours, the course of the sun
   test/          made-up replies and helpers for tests
+frontend/e2e/    browser tests of the web app and the backend together
 ```
 
 - **Three kinds of state, one owner each.** TanStack Query owns what comes from the backend, context

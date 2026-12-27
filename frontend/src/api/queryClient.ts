@@ -26,7 +26,12 @@ export function createQueryClient(): QueryClient {
         gcTime: 30 * MINUTE,
         retry: (failures, error) =>
           failures < 1 && error instanceof ApiError && WORTH_RETRYING.has(error.code),
+        // By default a request waits for the connection to return, and the page keeps loading without
+        // a word. This way it fails, says why, and is repeated once the connection is back.
+        networkMode: "always",
+        refetchOnReconnect: true,
       },
+      mutations: { networkMode: "always" },
     },
   });
 }

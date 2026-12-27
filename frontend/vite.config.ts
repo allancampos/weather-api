@@ -1,4 +1,5 @@
 import tailwindcss from "@tailwindcss/vite";
+import basicSsl from "@vitejs/plugin-basic-ssl";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -8,11 +9,13 @@ const proxy = {
   "/api": { target: process.env.API_URL ?? "http://127.0.0.1:8000", changeOrigin: false },
 };
 
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
+export default defineConfig(({ mode }) => ({
+  // `--mode https` makes a certificate of its own, because Safari refuses the login cookie over http.
+  plugins: [react(), tailwindcss(), mode === "https" && basicSsl()],
   server: { proxy },
   preview: { proxy },
   test: {
+    include: ["src/**/*.test.{ts,tsx}"],
     environment: "jsdom",
     setupFiles: ["src/test/setup.ts"],
     restoreMocks: true,
@@ -22,4 +25,4 @@ export default defineConfig({
       thresholds: { statements: 85, branches: 80 },
     },
   },
-});
+}));

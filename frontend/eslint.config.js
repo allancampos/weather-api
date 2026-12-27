@@ -7,7 +7,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores(["dist", "coverage", "src/api/schema.ts"]),
+  globalIgnores(["dist", "coverage", "playwright-report", "test-results", "src/api/schema.ts"]),
   {
     files: ["public/*.js"],
     extends: [js.configs.recommended],
@@ -19,8 +19,6 @@ export default defineConfig([
       js.configs.recommended,
       tseslint.configs.strictTypeChecked,
       tseslint.configs.stylisticTypeChecked,
-      reactHooks.configs.flat.recommended,
-      query.configs["flat/recommended"],
     ],
     languageOptions: {
       globals: globals.browser,
@@ -34,6 +32,11 @@ export default defineConfig([
       "@typescript-eslint/switch-exhaustiveness-check": "error",
       "@typescript-eslint/consistent-type-definitions": ["error", "type"],
     },
+  },
+  {
+    // Not the browser tests: Playwright has a `use` of its own, which is no React hook.
+    files: ["src/**/*.{ts,tsx}"],
+    extends: [reactHooks.configs.flat.recommended, query.configs["flat/recommended"]],
   },
   {
     files: ["src/components/**/*.tsx", "src/pages/**/*.tsx"],
