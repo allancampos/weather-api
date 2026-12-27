@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.testing import capture_logs
 
 from app.core.config import Settings
-from app.core.security import hash_refresh_token
+from app.core.security import PasswordCheck, PasswordHasher, hash_refresh_token
 from app.main import create_app
 from app.models import RefreshToken, User
 from tests.accounts import CREDENTIALS, EMAIL, NATIVE, PASSWORD, bearer
@@ -57,6 +57,23 @@ async def log_in_natively(client: httpx.AsyncClient) -> str:
     response = await client.post(LOGIN, json=CREDENTIALS, headers=NATIVE)
     token: str = response.json()["data"]["refresh_token"]
     return token
+
+
+async def test_no_database_connection_is_held_while_a_password_is_checked(
+    app: FastAPI, registered: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Checking is slow on purpose. Many logins at once would otherwise use up the pool."""
+    held: list[int] = []
+    hasher: PasswordHasher = app.state.password_hasher
+    verify = hasher.verify
+
+    async def watch(password: str, password_hash: str | None) -> PasswordCheck:
+        held.append(app.state.engine.pool.checkedout())
+        return await verify(password, password_hash)
+
+    monkeypatch.setattr(hasher, "verify", watch)
+    assert (await registered.post(LOGIN, json=CREDENTIALS)).status_code == 200
+    assert held == [0]
 
 
 async def refresh_natively(client: httpx.AsyncClient, token: str) -> httpx.Response:

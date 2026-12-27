@@ -67,6 +67,9 @@ class AuthService:
         if wait := await self._login_limiter.take(f"{address}:{email}"):
             raise RateLimited(wait)
         user = await self._users.get_by_email(email)
+        # A commit gives the database connection back. Passwords are checked two at a time, and
+        # everyone who waits would otherwise keep a connection that other requests need.
+        await self._save_now()
         # Checked even without a user, so that the time taken does not reveal which emails exist.
         check = await self._passwords.verify(password, user.password_hash if user else None)
         if user is None or not check.matches:

@@ -1,4 +1,4 @@
-import type { ForecastDay, Units } from "../api/types";
+import type { ConditionCode, ForecastDay, Units } from "../api/types";
 import { toCelsius } from "./units";
 
 const COLD = [46, 109, 180] as const;
@@ -21,6 +21,16 @@ export function temperatureColour(value: number, units: Units): string {
     Math.round(from + ((end[index] ?? from) - from) * share),
   );
   return `rgb(${channels.join(" ")})`;
+}
+
+type HasCondition = { condition: { code: ConditionCode } };
+
+/** What the chance is a chance of. The backend gives one number for everything that can fall. */
+export function precipitationName(steps: readonly HasCondition[]): "rain" | "snow" | "sleet" {
+  const codes = new Set(steps.map((step) => step.condition.code));
+  const isWet = codes.has("rain") || codes.has("drizzle") || codes.has("thunderstorm");
+  if (codes.has("sleet") || (codes.has("snow") && isWet)) return "sleet";
+  return codes.has("snow") ? "snow" : "rain";
 }
 
 export type Range = { min: number; max: number };

@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from "vitest";
 
 import { currentWeather, DUBLIN } from "../test/data";
-import { positionIn, temperatureColour } from "./forecast";
+import { positionIn, precipitationName, temperatureColour } from "./forecast";
 import { readCoordinates, regionOf } from "./place";
 import { ALL_SKIES, skyPhase } from "./sky";
 import { horizonHeight, sunCourse, sunHeight } from "./sun";
@@ -35,6 +35,20 @@ describe("units", () => {
     expect(formatVisibility(10_000, "metric")).toBe("10 km or more");
     expect(formatVisibility(400, "metric")).toBe("0.4 km");
     expect(formatVisibility(10_000, "imperial")).toBe("6.2 mi or more");
+  });
+});
+
+describe("precipitation", () => {
+  test.each([
+    [["cloudy", "rain"], "rain"],
+    [["cloudy", "snow"], "snow"],
+    // In British English, sleet is rain and snow together.
+    [["snow", "rain"], "sleet"],
+    [["sleet"], "sleet"],
+    // A dry forecast still has a small chance of something.
+    [["clear"], "rain"],
+  ] as const)("calls %j %s", (codes, name) => {
+    expect(precipitationName(codes.map((code) => ({ condition: { code } })))).toBe(name);
   });
 });
 

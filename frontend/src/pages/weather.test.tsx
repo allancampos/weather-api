@@ -119,6 +119,13 @@ describe("weather page", () => {
     expect(within(steps).getAllByRole("listitem")[0]).toHaveTextContent("12:00light rain3°");
   });
 
+  it("keeps a heading when the weather cannot be shown", async () => {
+    answer("get", "/weather/current", () => fail(504, "provider_timeout"));
+    openApp(DUBLIN_PATH);
+    expect(await screen.findByRole("alert")).toHaveTextContent("took too long");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Weather");
+  });
+
   it("switches units, and never labels old numbers with the new unit", async () => {
     const { user } = openApp(DUBLIN_PATH);
     const now = await screen.findByRole("region", { name: "Weather now in Dublin" });

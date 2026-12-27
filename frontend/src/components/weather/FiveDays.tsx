@@ -1,6 +1,12 @@
 import type { Forecast, ForecastDay, Units } from "../../api/types";
 import { useNow } from "../../hooks/useNow";
-import { positionIn, temperatureColour, weekRange, type Range } from "../../lib/forecast";
+import {
+  positionIn,
+  precipitationName,
+  temperatureColour,
+  weekRange,
+  type Range,
+} from "../../lib/forecast";
 import { dayName } from "../../lib/time";
 import { formatTemperature } from "../../lib/units";
 import { ConditionIcon } from "./ConditionIcon";
@@ -51,12 +57,14 @@ function DayRow({ day, name, range, units }: RowProps) {
   const colours = [day.temperature_min, day.temperature_max].map((t) =>
     temperatureColour(t, units),
   );
+  const precipitation = precipitationName(day.steps);
   return (
-    <span className="grid grid-cols-[6.5rem_2.25rem_1fr] items-center gap-x-3 sm:grid-cols-[7.5rem_2.25rem_4rem_1fr]">
+    <span className="grid grid-cols-[6.5rem_2.25rem_1fr] items-center gap-x-3 sm:grid-cols-[7.5rem_2.25rem_5rem_1fr]">
       <span>
         <span className="block font-semibold">{name}</span>
         <span className="block text-sm text-muted sm:hidden">
-          {day.precipitation_chance_percent}% <span className="sr-only">chance of </span>rain
+          {day.precipitation_chance_percent}% <span className="sr-only">chance of </span>
+          {precipitation}
         </span>
       </span>
       <span>
@@ -64,7 +72,8 @@ function DayRow({ day, name, range, units }: RowProps) {
         <span className="sr-only">{day.condition.description}</span>
       </span>
       <span className="hidden text-sm text-muted sm:block">
-        {day.precipitation_chance_percent}% <span className="sr-only">chance of </span>rain
+        {day.precipitation_chance_percent}% <span className="sr-only">chance of </span>
+        {precipitation}
       </span>
       <span className="grid grid-cols-[2.25rem_1fr_2.25rem] items-center gap-2">
         <span className="text-right text-muted">

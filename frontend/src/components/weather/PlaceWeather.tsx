@@ -33,7 +33,11 @@ export function PlaceWeather({ where, place, detail }: Props) {
           action={<FavouriteButton place={place ?? current.data.data.location} />}
         />
       ) : current.isError ? (
-        <ErrorNotice error={current.error} onRetry={current.refetch} />
+        <div className="grid gap-6">
+          {/* The panel holds the heading of the page. Without it, screen readers still need one. */}
+          <h1 className="text-3xl">{place?.name ?? "Weather"}</h1>
+          <ErrorNotice error={current.error} onRetry={current.refetch} />
+        </div>
       ) : (
         <Loading label="Loading the weather" className="h-112 rounded-3xl" />
       )}

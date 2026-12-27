@@ -1,5 +1,5 @@
 import type { ForecastDay, Units } from "../../api/types";
-import { positionIn } from "../../lib/forecast";
+import { positionIn, precipitationName } from "../../lib/forecast";
 import { cityTime } from "../../lib/time";
 import { compassPoint, formatTemperature, formatWindSpeed } from "../../lib/units";
 import { ConditionIcon } from "./ConditionIcon";
@@ -60,7 +60,8 @@ export function DaySteps({ day, units, offsetSeconds }: Props) {
               <p className="text-sm">
                 {step.precipitation_chance_percent}%
                 <span className="block text-muted">
-                  <span className="sr-only">chance of </span>rain
+                  <span className="sr-only">chance of </span>
+                  {precipitationName([step])}
                 </span>
               </p>
               <p className="mt-2 text-sm">
