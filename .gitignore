@@ -13,6 +13,7 @@ __pycache__/
 # Node
 node_modules/
 dist/
+frontend/coverage/
 
 # Editors and OS
 .idea/

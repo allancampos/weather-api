@@ -1,0 +1,83 @@
+@import "@fontsource-variable/archivo/wdth.css";
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* The interface itself has no colour. Colour always means weather: a sky or a temperature. */
+:root {
+  color-scheme: light;
+  --page: #f3f6f8;
+  --surface: #ffffff;
+  --line: #d3dde4;
+  --control: #7b8d9c;
+  --ink: #14263a;
+  --muted: #4d6175;
+  --track: #e1e8ed;
+  --danger: #a8321c;
+}
+
+.dark {
+  color-scheme: dark;
+  --page: #0f1c2b;
+  --surface: #182839;
+  --line: #2b3e50;
+  --control: #6f8598;
+  --ink: #e8eff4;
+  --muted: #a3b5c4;
+  --track: #2b3e50;
+  --danger: #ff9d85;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-track: var(--track);
+  --color-danger: var(--danger);
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-page text-ink font-sans antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Wide letters for headings and narrow ones for large numbers, from one font file. */
+  h1,
+  h2,
+  h3 {
+    font-stretch: 112%;
+    font-weight: 620;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 3px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@utility numeral {
+  font-stretch: 78%;
+  font-weight: 480;
+  letter-spacing: -0.035em;
+  line-height: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

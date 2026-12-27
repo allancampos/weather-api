@@ -1,10 +1,10 @@
 # ATMOS
 
-A weather platform with a reusable FastAPI backend and, from Phase 9, a React frontend.
+A weather platform with a reusable FastAPI backend and a React frontend.
 
-**Status:** in development. The backend has settings, structured logs, one error format,
-a health check, live weather from OpenWeather with a Redis cache, user accounts with login,
-favourite cities and a search history. The web app is not built yet.
+**Status:** in development. Search for a city, see its weather now and for five days, create an
+account, save favourite cities and look back at your searches. Docker images for the whole
+application follow later.
 
 ## Run the backend
 
@@ -24,6 +24,22 @@ uv run uvicorn --factory app.main:create_app --reload
 
 - Health check: <http://localhost:8000/api/v1/health>
 - Interactive API documentation: <http://localhost:8000/api/v1/docs>
+
+## Run the web app
+
+You need [Node.js](https://nodejs.org/) 22.22.2 or newer, 26 LTS recommended, and the backend running.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open <http://localhost:5173>. Use that address and not `127.0.0.1`, and use Chrome or Firefox: the
+login cookie needs HTTPS, and those browsers make an exception for `localhost`. Safari may not.
+
+Vite passes every request under `/api` on to `http://127.0.0.1:8000`. Set `API_URL` for another
+address. The web app never contacts OpenWeather and has no API key.
 
 ## Weather endpoints
 
@@ -189,6 +205,25 @@ own (15, 14, 13 and so on), so `TEST_REDIS_URL` works only without it.
 - **Coverage below 95% fails** a run with `--cov`. It proves only that a line ran, not that a test
   would notice a mistake in it.
 
+### The web app
+
+```bash
+cd frontend
+npm test                           # or: npm run test:watch
+npm run coverage
+npm run lint
+npm run format:check
+npm run build                      # checks the types too
+```
+
+The tests open real pages with their real hooks, and use them the way a person does: by label, button
+and keyboard. Only the network is replaced, by [Mock Service Worker](https://mswjs.io/). A request
+that no test expects fails that test.
+
+`src/api/schema.ts` holds the TypeScript types of the API. After changing a request or response in
+the backend, start it and run `npm run generate:api`. The build then fails wherever the web app no
+longer fits.
+
 ## Change the database
 
 The tables are defined in `backend/app/models/`. After changing a model, write a migration for it:
@@ -244,3 +279,26 @@ backend/tests/
   unit/          no network
   integration/   real PostgreSQL and Redis
 ```
+
+## Frontend layout
+
+```text
+frontend/src/
+  main.tsx       starts the application
+  routes.tsx     which page belongs to which address
+  Providers.tsx  what every page can use: queries, session and preferences
+  api/           requests, errors, the session and the generated types
+  hooks/         weather, places, favourites and history, through TanStack Query
+  contexts/      login state, units and theme
+  components/    account, layout, places, weather, and ui for the basic building blocks
+  pages/         one file per page
+  lib/           plain functions: units, city clocks, sky colours, the course of the sun
+  test/          made-up replies and helpers for tests
+```
+
+- **Three kinds of state, one owner each.** TanStack Query owns what comes from the backend, context
+  owns the session, units and theme, and a component owns what only it needs.
+- **The access token is kept in memory only.** The refresh token is in a cookie that scripts cannot
+  read. On a 401, the API client gets a new access token once and repeats the request.
+- **Interface colours are neutral.** Colour means weather: the sky over a city at this moment, or a
+  temperature.
