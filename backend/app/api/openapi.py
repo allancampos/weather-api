@@ -3,6 +3,12 @@ from typing import Any
 from fastapi import FastAPI
 
 from app.api.errors import PROBLEM_MEDIA_TYPE
+from app.schemas.common import Problem
+
+# For every endpoint that reads a body. Text that is not valid JSON is a 422 instead.
+UNREADABLE_BODY: dict[int | str, dict[str, Any]] = {
+    400: {"model": Problem, "description": "The body cannot be read as text"}
+}
 
 
 def document_problem_media_type(app: FastAPI) -> None:
@@ -14,9 +20,7 @@ def document_problem_media_type(app: FastAPI) -> None:
     generate = app.openapi
 
     def openapi() -> dict[str, Any]:
-        if app.openapi_schema is not None:  # FastAPI builds the document once and keeps it here.
-            return app.openapi_schema
-        schema = generate()
+        schema = generate()  # FastAPI builds this once, and returns the same object every time.
         for path in schema["paths"].values():
             for operation in path.values():
                 for status, response in operation["responses"].items():

@@ -4,6 +4,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from uuid import uuid7
@@ -11,6 +12,7 @@ from uuid import uuid7
 import jwt
 import pytest
 from argon2 import PasswordHasher as Argon2
+from pwdlib.hashers.argon2 import Argon2Hasher
 
 from app.core.security import (
     ACCESS_TOKEN_LIFETIME,
@@ -76,6 +78,30 @@ async def test_without_a_user_nothing_matches_but_the_work_is_done(hasher: Passw
 
     known, unknown = await fastest(stored), await fastest(None)
     assert 0.5 < unknown / known < 2
+
+
+async def test_a_rush_of_logins_cannot_use_up_the_memory(
+    hasher: PasswordHasher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each hash needs 64 MB while it runs, so only two run at once and the rest wait."""
+    lock = threading.Lock()
+    running = most_running = 0
+
+    def slow_hash(_hasher: Argon2Hasher, _password: str, **_options: object) -> str:
+        nonlocal running, most_running
+        with lock:
+            running += 1
+            most_running = max(most_running, running)
+        time.sleep(0.02)
+        with lock:
+            running -= 1
+        return "a hash"
+
+    monkeypatch.setattr(Argon2Hasher, "hash", slow_hash)
+
+    await asyncio.gather(*(hasher.hash(PASSWORD) for _ in range(6)))
+
+    assert most_running == 2
 
 
 async def test_hashing_does_not_block_other_requests(hasher: PasswordHasher) -> None:

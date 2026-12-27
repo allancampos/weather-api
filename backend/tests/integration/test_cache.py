@@ -136,6 +136,13 @@ async def test_redis_deletes_each_entry_by_itself(
     assert kept_for.total_seconds() - 5 <= seconds_left <= kept_for.total_seconds()
 
 
+async def test_a_miss_is_not_reported_as_a_problem(cache: RedisCache) -> None:
+    with capture_logs() as logs:
+        assert await cache.get(CURRENT) is None
+
+    assert logs == []
+
+
 @pytest.mark.parametrize("stored", ["not json", "{}", '{"stored_at": "2026-12-26T21:55:00Z"}'])
 async def test_an_entry_that_cannot_be_read_is_a_miss(
     cache: RedisCache, redis: Redis, stored: str

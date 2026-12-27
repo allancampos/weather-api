@@ -48,3 +48,13 @@ def test_messages_below_the_level_are_dropped(capsys: pytest.CaptureFixture[str]
     structlog.get_logger("app").info("too_quiet")
 
     assert capsys.readouterr().out == ""
+
+
+def test_development_logs_are_for_reading(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(level="INFO", json_output=False)
+
+    structlog.get_logger("app").info("cache_miss", city="Dublin")
+
+    line = capsys.readouterr().out
+    assert "cache_miss" in line
+    assert not line.startswith("{")

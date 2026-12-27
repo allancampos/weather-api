@@ -9,6 +9,7 @@ from app.api.deps import (
     limit_password_requests,
     refuse_other_websites,
 )
+from app.api.openapi import UNREADABLE_BODY
 from app.domain.auth import Tokens
 from app.domain.errors import InvalidRefreshToken
 from app.schemas.auth import LoginRequest, RefreshTokenRequest, RegisterRequest, TokenResponse
@@ -20,7 +21,7 @@ type Responses = dict[int | str, dict[str, Any]]
 REFRESH_COOKIE = "atmos_refresh"
 COOKIE_PATH = "/api/v1/auth"
 
-COMMON_ERRORS: Responses = {
+COMMON_ERRORS: Responses = UNREADABLE_BODY | {
     403: {"model": Problem, "description": "Sent by a page on another website"},
     422: {"model": Problem, "description": "A value is missing or invalid"},
     503: {"model": Problem, "description": "PostgreSQL cannot be reached"},

@@ -38,7 +38,8 @@ All paths start with `/api/v1/weather`. No login is needed.
 `current` and `forecast` also accept `lat` and `lon` instead of `city`, which is how to choose between
 cities that share a name. Add `units=imperial` for Fahrenheit and miles per hour.
 
-Errors are `application/problem+json`, and clients should branch on `code`:
+Errors are `application/problem+json`, and clients should branch on `code`. Any endpoint that reads a
+body can also answer 400 `bad_request`, when the body cannot be read as text.
 
 | Status | Code | Meaning |
 | --- | --- | --- |
@@ -154,19 +155,39 @@ docker compose exec redis redis-cli flushdb
 Tests never call OpenWeather and need no real key or secret.
 
 The integration tests use the PostgreSQL and Redis containers started above. Each test that needs
-tables creates its own temporary database, and Redis tests use database 15 instead of 0, so your
+tables gets its own temporary database, and Redis tests stay out of database 0, so your
 development data is never touched.
 
 ```bash
 cd backend
-uv run pytest
+uv run pytest -n 4                 # four tests at a time; leave out -n 4 to run them in order
+uv run pytest -n 4 --cov           # also shows which lines no test runs
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 ```
 
 To use other servers, set `TEST_DATABASE_URL` and `TEST_REDIS_URL`. The tests delete every key that
-starts with `atmos:` in that Redis database.
+starts with `atmos:` in that Redis database. With `-n`, each process needs a Redis database of its
+own (15, 14, 13 and so on), so `TEST_REDIS_URL` works only without it.
+
+### How the tests are organised
+
+| Kind | Runs against | Answers |
+| --- | --- | --- |
+| `tests/unit` | Nothing outside the process | Is this rule, conversion or error right? |
+| `tests/integration` | Real PostgreSQL and Redis | Do the parts work together, from HTTP request to response? |
+| `tests/integration/test_server.py` | A real server too | Does the app start, and does a whole visit work? |
+
+- **Only OpenWeather is replaced**, at the network edge, by `tests/openweather.py`. Our client, its
+  error handling and its conversions run for real. PostgreSQL and Redis are never replaced, because
+  constraints, locks and expiry are what those tests are about.
+- **Every test starts clean.** The migrations run once, and each test gets a copy of the result.
+- **Some tests guard the future.** They fail when a new endpoint needs no login and is not on the
+  public list, when a new error has no HTTP status, or when a model changes without a migration.
+- **Warnings are errors**, so a forgotten connection or an outdated call fails the run.
+- **Coverage below 95% fails** a run with `--cov`. It proves only that a line ran, not that a test
+  would notice a mistake in it.
 
 ## Change the database
 

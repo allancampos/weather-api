@@ -114,6 +114,14 @@ async def test_an_email_can_be_used_once_whatever_its_capitals(
     assert await session.scalar(select(func.count()).select_from(User)) == 1
 
 
+async def test_only_a_401_asks_the_client_to_log_in(registered: httpx.AsyncClient) -> None:
+    taken = await registered.post(REGISTER, json=CREDENTIALS)
+    no_token = await registered.get(ME)
+
+    assert (taken.status_code, taken.headers.get("www-authenticate")) == (409, None)
+    assert (no_token.status_code, no_token.headers.get("www-authenticate")) == (401, "Bearer")
+
+
 async def test_two_simultaneous_registrations_make_one_account(client: httpx.AsyncClient) -> None:
     responses = await asyncio.gather(*(client.post(REGISTER, json=CREDENTIALS) for _ in range(2)))
 
@@ -430,6 +438,8 @@ async def test_logging_out_ends_the_session_and_clears_the_cookie(
     assert response.content == b""
     cookie = cookie_of(response)
     assert (cookie.value, cookie["max-age"], cookie["path"]) == ("", "0", "/api/v1/auth")
+    # A browser ignores a reply that would replace a Secure cookie with one that is not.
+    assert (cookie["secure"], cookie["httponly"], cookie["samesite"]) == (True, True, "strict")
     assert not registered.cookies
     assert_problem(await refresh_natively(registered, token), 401, "invalid_refresh_token")
 
@@ -441,6 +451,7 @@ async def test_a_native_app_logs_out_with_the_body(registered: httpx.AsyncClient
     response = await registered.post(LOGOUT, json={"refresh_token": token})
 
     assert response.status_code == 204
+    assert "set-cookie" not in response.headers
     assert (await refresh_natively(registered, token)).status_code == 401
     assert (await refresh_natively(registered, other_device)).status_code == 200
 

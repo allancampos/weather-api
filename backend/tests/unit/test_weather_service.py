@@ -304,4 +304,5 @@ def test_a_day_summarises_its_steps() -> None:
 
 def test_coordinates_are_rounded_and_never_minus_zero() -> None:
     assert Coordinates(53.34976, -6.26027) == Coordinates(53.3498, -6.2603)
-    assert str(Coordinates(-0.00001, 0).latitude) == "0.0"
+    # Greenwich and the equator would otherwise have two keys in the cache.
+    assert str(Coordinates(-0.00001, -0.00001)) == "0.0, 0.0"

@@ -221,7 +221,10 @@ async def test_an_id_must_be_a_uuid(client: httpx.AsyncClient, ada: dict[str, st
     assert_problem(response, 422, "validation_error")
 
 
-@pytest.mark.parametrize(("method", "path"), [("GET", ""), ("POST", ""), ("DELETE", f"/{uuid7()}")])
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("GET", ""), ("POST", ""), ("DELETE", "/019b5d6c-0000-7000-8000-000000000000")],
+)
 async def test_a_login_is_needed(client: httpx.AsyncClient, method: str, path: str) -> None:
     response = await client.request(method, FAVOURITES + path)
 

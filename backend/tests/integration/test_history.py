@@ -97,6 +97,21 @@ async def test_a_picked_place_is_recorded_with_its_weather(
     assert openweather.calls(REVERSE) == []
 
 
+async def test_the_first_answer_has_the_temperature_that_is_stored(
+    client: httpx.AsyncClient, ada: dict[str, str], openweather: FakeOpenWeather
+) -> None:
+    """OpenWeather sends two decimals, and the column has one."""
+    measured = current_payload()
+    measured["main"]["temp"] = 8.44
+    openweather.reply_json(CURRENT, measured)
+
+    recorded = await client.post(HISTORY, headers=ada, json=PICK)
+    read_later = await client.get(HISTORY, headers=ada)
+
+    assert recorded.json()["data"]["temperature_celsius"] == 8.4
+    assert read_later.json()["data"][0]["temperature_celsius"] == 8.4
+
+
 async def test_weather_on_the_screen_is_reused(
     client: httpx.AsyncClient, ada: dict[str, str], openweather: FakeOpenWeather
 ) -> None:

@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, status
 
 from app.api.deps import CurrentUserDep, FavouriteServiceDep, MetaDep
+from app.api.openapi import UNREADABLE_BODY
 from app.schemas.common import Envelope, Problem
 from app.schemas.favourites import FavouriteResponse
 from app.schemas.weather import PlaceRequest
@@ -34,7 +35,8 @@ async def list_favourites(
     "",
     summary="Save a favourite city",
     status_code=status.HTTP_201_CREATED,
-    responses=INVALID
+    responses=UNREADABLE_BODY
+    | INVALID
     | {409: {"model": Problem, "description": "Saved already, or you have ten favourites"}},
 )
 async def add_favourite(

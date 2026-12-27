@@ -119,6 +119,15 @@ def test_the_first_condition_is_the_main_one() -> None:
     assert to_current(current(weather=[rain, fog]), fetched_at=NOW).condition.code == "rain"
 
 
+@pytest.mark.parametrize(("chance", "percent"), [(0, 0), (0.29, 29), (1, 100)])
+def test_the_chance_of_rain_is_a_whole_percentage(chance: float, percent: int) -> None:
+    payload = ForecastPayload.model_validate(forecast_payload([step_payload(NOW, pop=chance)]))
+
+    [step] = to_forecast(payload, fetched_at=NOW).steps
+
+    assert step.precipitation_chance_percent == percent
+
+
 def test_forecast_steps_and_offset() -> None:
     at = datetime(2026, 12, 27, 12, tzinfo=UTC)
     payload = ForecastPayload.model_validate(

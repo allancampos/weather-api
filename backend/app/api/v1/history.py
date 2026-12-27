@@ -3,6 +3,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.api.deps import CurrentUserDep, HistoryServiceDep, MetaDep, limit_weather_requests
+from app.api.openapi import UNREADABLE_BODY
 from app.schemas.common import Envelope, Problem
 from app.schemas.history import (
     HistoryEntryResponse,
@@ -44,7 +45,8 @@ async def read_history(
     "",
     summary="Record a search",
     status_code=status.HTTP_201_CREATED,
-    responses={
+    responses=UNREADABLE_BODY
+    | {
         200: {
             "model": Envelope[HistoryEntryResponse],
             "description": "Picked less than 10 minutes ago, so that entry was updated",

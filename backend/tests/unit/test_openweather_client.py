@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Iterator
 
 import httpx
@@ -168,6 +169,8 @@ async def test_a_brief_failure_is_retried_once(
         (httpx.Response(401), ProviderMisconfigured, 1),
         (httpx.Response(429), ProviderQuotaExceeded, 1),
         (httpx.Response(404), ProviderBadResponse, 1),
+        # The status decides, even when the body looks right.
+        (httpx.Response(403, json=current_payload()), ProviderBadResponse, 1),
         (httpx.Response(200, text="<html>Maintenance</html>"), ProviderBadResponse, 1),
         (httpx.DecodingError("bad gzip"), ProviderBadResponse, 1),
         (httpx.Response(200, json={"cod": 200}), ProviderBadResponse, 1),
@@ -207,6 +210,20 @@ async def test_nothing_is_sent_when_the_budget_is_spent(
 
     assert error.value.retry_after_seconds == 13
     assert openweather.requests == []
+
+
+async def test_a_retry_waits_a_moment_first(
+    client: OpenWeatherClient, openweather: FakeOpenWeather, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client_module, "RETRY_DELAY_SECONDS", (0.05, 0.05))
+    times: list[float] = []
+    openweather.on_request = lambda: times.append(time.monotonic())
+    openweather.reply(CURRENT, httpx.Response(503), httpx.Response(200, json=current_payload()))
+
+    await client.get_current(DUBLIN_AT, "metric")
+
+    [first, second] = times
+    assert second - first >= 0.05
 
 
 async def test_a_retry_costs_budget_too(

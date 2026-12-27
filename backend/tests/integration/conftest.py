@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from alembic import command
 from app.cache.client import create_redis
 from app.core.config import Settings
+from tests.conftest import make_settings
 from tests.openweather import (
     CURRENT,
     DUBLIN,
@@ -45,27 +47,57 @@ def alembic_config() -> Config:
     return Config(toml_file=BACKEND / "pyproject.toml")
 
 
-@pytest.fixture
-def empty_database(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
-    """A new database with no tables. Alembic finds it through DATABASE_URL, as in production."""
+@contextmanager
+def new_database(settings: Settings, *, template: str = "template1") -> Iterator[Settings]:
+    """A copy of the template, deleted afterwards. PostgreSQL's template1 has no tables."""
     server = make_url(settings.database_url.get_secret_value())
     name = f"atmos_test_{uuid4().hex}"
     url = server.set(database=name).render_as_string(hide_password=False)
-    asyncio.run(run_on_server(server, f"CREATE DATABASE {name}"))
+    asyncio.run(run_on_server(server, f"CREATE DATABASE {name} TEMPLATE {template}"))
     try:
-        monkeypatch.setenv("DATABASE_URL", url)
-        monkeypatch.setenv("REDIS_URL", settings.redis_url.get_secret_value())
-        monkeypatch.setenv("OPENWEATHER_API_KEY", settings.openweather_api_key.get_secret_value())
-        monkeypatch.setenv("JWT_SECRET", settings.jwt_secret.get_secret_value())
         yield settings.model_copy(update={"database_url": SecretStr(url)})
     finally:
         asyncio.run(run_on_server(server, f"DROP DATABASE {name} WITH (FORCE)"))
 
 
+def set_environment(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None:
+    """Alembic reads its settings from the environment, as in production."""
+    monkeypatch.setenv("DATABASE_URL", settings.database_url.get_secret_value())
+    monkeypatch.setenv("REDIS_URL", settings.redis_url.get_secret_value())
+    monkeypatch.setenv("OPENWEATHER_API_KEY", settings.openweather_api_key.get_secret_value())
+    monkeypatch.setenv("JWT_SECRET", settings.jwt_secret.get_secret_value())
+
+
 @pytest.fixture
-def migrated_database(empty_database: Settings, alembic_config: Config) -> Settings:
-    command.upgrade(alembic_config, "head")
-    return empty_database
+def empty_database(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> Iterator[Settings]:
+    """A new database with no tables."""
+    with new_database(settings) as empty:
+        set_environment(monkeypatch, empty)
+        yield empty
+
+
+@pytest.fixture(scope="session")
+def migrated_template(alembic_config: Config) -> Iterator[str]:
+    """The name of a database built by the real migrations.
+
+    Copying it takes a fraction of the time that running the migrations for each test would.
+    """
+    with new_database(make_settings()) as template, pytest.MonkeyPatch.context() as monkeypatch:
+        set_environment(monkeypatch, template)
+        command.upgrade(alembic_config, "head")
+        name = make_url(template.database_url.get_secret_value()).database
+        assert name is not None
+        yield name
+
+
+@pytest.fixture
+def migrated_database(
+    settings: Settings, migrated_template: str, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Settings]:
+    """A new database with every table and no rows."""
+    with new_database(settings, template=migrated_template) as migrated:
+        set_environment(monkeypatch, migrated)
+        yield migrated
 
 
 @pytest.fixture

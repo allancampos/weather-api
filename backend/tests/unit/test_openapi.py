@@ -13,6 +13,22 @@ def test_errors_are_documented_as_problem_documents(settings: Settings) -> None:
     assert "Problem" in schema["components"]["schemas"]
 
 
+def test_every_answer_is_documented_with_the_type_it_is_sent_as(settings: Settings) -> None:
+    """The frontend's types are generated from this document."""
+    app = create_app(settings)
+    app.openapi()  # The documentation page asks more than once.
+    wrong = [
+        (method, path, status, content)
+        for path, operations in app.openapi()["paths"].items()
+        for method, operation in operations.items()
+        for status, response in operation["responses"].items()
+        for content in response.get("content", {})
+        if content != ("application/json" if status < "300" else "application/problem+json")
+    ]
+
+    assert wrong == []
+
+
 def test_weather_documents_every_error_it_can_return(settings: Settings) -> None:
     schema = create_app(settings).openapi()
 
@@ -31,10 +47,10 @@ def test_accounts_document_every_error_they_can_return(settings: Settings) -> No
     def statuses(method: str, path: str) -> set[str]:
         return set(schema["paths"][f"/api/v1{path}"][method]["responses"])
 
-    assert statuses("post", "/auth/register") == {"201", "403", "409", "422", "429", "503"}
-    assert statuses("post", "/auth/login") == {"200", "401", "403", "422", "429", "503"}
-    assert statuses("post", "/auth/refresh") == {"200", "401", "403", "422", "503"}
-    assert statuses("post", "/auth/logout") == {"204", "403", "422", "503"}
+    assert statuses("post", "/auth/register") == {"201", "400", "403", "409", "422", "429", "503"}
+    assert statuses("post", "/auth/login") == {"200", "400", "401", "403", "422", "429", "503"}
+    assert statuses("post", "/auth/refresh") == {"200", "400", "401", "403", "422", "503"}
+    assert statuses("post", "/auth/logout") == {"204", "400", "403", "422", "503"}
     assert statuses("get", "/users/me") == {"200", "401", "503"}
 
 
@@ -55,7 +71,7 @@ def test_favourites_and_history_document_every_answer_they_can_give(settings: Se
         return set(operation["responses"])
 
     assert statuses("get", "/favourites") == {"200", "401", "503"}
-    assert statuses("post", "/favourites") == {"201", "401", "409", "422", "503"}
+    assert statuses("post", "/favourites") == {"201", "400", "401", "409", "422", "503"}
     assert statuses("delete", "/favourites/{city_id}") == {"204", "401", "404", "422", "503"}
     assert statuses("get", "/history") == {"200", "401", "422", "503"}
-    assert statuses("post", "/history") == {"200", "201", "401", "422", "429", "503"}
+    assert statuses("post", "/history") == {"200", "201", "400", "401", "422", "429", "503"}
