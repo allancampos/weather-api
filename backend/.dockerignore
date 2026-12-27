@@ -1,0 +1,7 @@
+# Nothing gets into the image unless it is named here, so a stray .env never can.
+*
+!app
+!alembic
+!pyproject.toml
+!uv.lock
+**/__pycache__

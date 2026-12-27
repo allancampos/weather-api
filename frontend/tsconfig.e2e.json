@@ -7,5 +7,5 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true
   },
-  "include": ["e2e", "playwright.config.ts", "playwright.live.config.ts"]
+  "include": ["e2e", "playwright*.config.ts"]
 }

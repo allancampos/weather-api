@@ -24,6 +24,11 @@ export const test = base.extend<{ failOnCrash: undefined }>({
     async ({ page }, use) => {
       const crashes: Error[] = [];
       page.on("pageerror", (error) => crashes.push(error));
+      // Something the security policy in nginx/web-headers.conf does not allow.
+      page.on("console", (message) => {
+        if (/content.security.policy/i.test(message.text()))
+          crashes.push(new Error(message.text()));
+      });
       await use(undefined);
       expect(crashes, "errors that nothing caught").toEqual([]);
     },

@@ -2,7 +2,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import type { ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { Navigate, useLocation, type To } from "react-router";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { ApiError, messageFor } from "../../api/errors";
 import type { Credentials } from "../../api/types";
@@ -10,6 +10,10 @@ import { useSession } from "../../contexts/session";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
 import { PageTitle } from "../layout/PageTitle";
+
+// Zod would test whether it may turn text into code. Our security policy forbids that, and Firefox
+// reports the attempt as an error.
+z.config({ jitless: true });
 
 type Props = {
   title: string;

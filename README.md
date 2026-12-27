@@ -1,20 +1,55 @@
 # ATMOS
 
+[![CI](https://github.com/allancampos/weather-api/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/allancampos/weather-api/actions/workflows/ci.yml)
+
 A weather platform with a reusable FastAPI backend and a React frontend.
 
 **Status:** in development. Search for a city, see its weather now and for five days, create an
-account, save favourite cities and look back at your searches. Docker images for the whole
-application follow later.
+account, save favourite cities and look back at your searches.
 
-## Run the backend
+## Run everything with Docker
 
-You need [uv](https://docs.astral.sh/uv/), Docker and a free
-[OpenWeather API key](https://home.openweathermap.org/api_keys). uv installs Python 3.14 if it is
-missing. A new key can take up to two hours to start working.
+You need a current version of Docker, and a free
+[OpenWeather API key](https://home.openweathermap.org/api_keys). A new key can take up to two hours to
+start working.
 
 ```bash
 cp .env.example .env               # then fill in OPENWEATHER_API_KEY and JWT_SECRET
-docker compose up -d --wait        # PostgreSQL and Redis
+docker compose up -d --build --wait
+```
+
+Open <http://localhost:8080>. In Safari, add `--profile https` after `docker compose` and open
+<https://localhost> instead. The certificate is made on your own computer, so Safari warns you once.
+
+```text
+browser ── https ── web ── api ── postgres
+          (Caddy)  (Nginx)    └── redis
+```
+
+| Container | Does |
+| --- | --- |
+| `web` | Serves the web app, and passes everything under `/api` on to `api` |
+| `migrate` | Brings the tables up to date, then stops. `api` waits for it |
+| `api` | The backend. It keeps nothing itself, so `--scale api=3` works |
+| `postgres`, `redis` | The data and the cache. `web` cannot reach them |
+| `https` | Optional, with `--profile https`. Gets a certificate and renews it |
+
+| To | Run |
+| --- | --- |
+| Read the logs | `docker compose logs -f api` |
+| Update after a change | `docker compose up -d --build --wait` |
+| Stop, and keep the data | `docker compose --profile https down` |
+| Stop, and **delete** the data | `docker compose --profile https down --volumes` |
+
+If something does not start, `docker compose logs migrate api` says why. Usually a setting is missing.
+
+## Run the backend for development
+
+You need [uv](https://docs.astral.sh/uv/), Docker and the `.env` file from above. uv installs Python
+3.14 if it is missing.
+
+```bash
+docker compose up -d --wait postgres redis
 
 cd backend
 uv sync
@@ -25,7 +60,7 @@ uv run uvicorn --factory app.main:create_app --reload
 - Health check: <http://localhost:8000/api/v1/health>
 - Interactive API documentation: <http://localhost:8000/api/v1/docs>
 
-## Run the web app
+## Run the web app for development
 
 You need [Node.js](https://nodejs.org/) 22.22.2 or newer, 26 LTS recommended, and the backend running.
 
@@ -247,7 +282,20 @@ npm run e2e -- --ui                # watch each step
   `atmos_e2e` that is rebuilt at every start, and Redis database 1.
 - **Every test is a different visitor**, with its own address and account. The tests can run side by
   side, and the limits per visitor stay switched on.
-- **WebKit runs over HTTPS**, for the reason given under [Run the web app](#run-the-web-app).
+- **WebKit runs over HTTPS**, for the reason given under [Run the web app for development](#run-the-web-app-for-development).
+
+On Linux, `WEB_IMAGE=atmos-web:local npm run e2e` tests the web app from its Docker image, with the
+rules of Nginx and its security policy. The pipeline does the same.
+
+### The containers
+
+A few checks of what only the real containers can show: the network between them, the migrations, and
+that visitors cannot escape the limits by inventing an address. They ask for no weather:
+
+```bash
+docker compose up -d --build --wait
+cd frontend && npm run e2e:stack
+```
 
 ### With real weather
 
@@ -261,6 +309,43 @@ npm run e2e:live                   # APP_URL=https://localhost:5173 for dev:http
 
 It opens the pages of eight places, creates no account and makes about 25 calls to OpenWeather. It is
 never part of the automated tests.
+
+### On GitHub
+
+`.github/workflows/ci.yml` runs all of the above for every pull request, except the check with real
+weather. It needs no secrets.
+
+After a merge into `main`, it also publishes the two images that were just tested, as
+`ghcr.io/allancampos/atmos-api` and `ghcr.io/allancampos/atmos-web`. Each has the tag `main` and one
+with the full name of the commit.
+
+## Put it online
+
+Any Linux server with Docker and an x86-64 processor can run the published images. Point your domain
+at the server, copy `docker-compose.yml` to it, and write a `.env` beside it:
+
+```bash
+OPENWEATHER_API_KEY=…
+JWT_SECRET=…                       # a new one: openssl rand -base64 48
+POSTGRES_PASSWORD=…                # openssl rand -hex 24. Choose it before the first start
+SITE_ADDRESS=weather.example.com
+HTTPS_BIND=0.0.0.0                 # open ports 80 and 443 to everyone
+IMAGE_PREFIX=ghcr.io/allancampos/atmos
+IMAGE_TAG=…                        # the full name of a commit on main
+```
+
+```bash
+docker compose --profile https pull
+docker compose --profile https up -d --no-build --wait
+```
+
+- **To update**, or to go back, change `IMAGE_TAG` and run both commands again. Going back does not
+  undo a migration.
+- **Private images** need `docker login ghcr.io` first. GitHub makes new images private.
+- **Back up** the database yourself, for example with `pg_dump`.
+- **On a managed platform**, run both images there with the settings below, and run
+  `alembic upgrade head` in the `api` image before each release. The web app and the API must share one
+  address, and each proxy must name only the one in front of it as trusted.
 
 ## Change the database
 
@@ -296,6 +381,24 @@ start when a required one is missing or malformed.
 | `JWT_SECRET` | Yes | | Signs the access tokens. At least 32 bytes |
 | `APP_ENV` | No | `development` | `development`, `test` or `production`. Production logs are JSON |
 | `LOG_LEVEL` | No | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR` |
+
+Behind a proxy, the backend also needs `FORWARDED_ALLOW_IPS`, a setting of Uvicorn: the address of
+that proxy. Without it, all visitors share one limit. With `*`, anyone who reaches the backend directly
+can invent an address.
+
+Docker Compose sets `APP_ENV`, `DATABASE_URL`, `REDIS_URL` and `FORWARDED_ALLOW_IPS` by itself, and
+reads these from `.env`:
+
+| Name | Default | Meaning |
+| --- | --- | --- |
+| `WEB_PORT` | `8080` | Port of the web app on this machine |
+| `POSTGRES_PASSWORD` | `atmos` | Letters and digits only. PostgreSQL reads it at the first start only |
+| `SITE_ADDRESS` | `localhost` | Domain of the `https` container |
+| `HTTPS_BIND` | `127.0.0.1` | Who can reach it. `0.0.0.0` means everyone |
+| `IMAGE_PREFIX`, `IMAGE_TAG` | `atmos`, `local` | Which images to run |
+
+The `web` image has three settings: `API_ADDRESS`, `TRUSTED_PROXY` and `PORT`. `frontend/Dockerfile`
+explains them.
 
 ## Backend layout
 
@@ -334,6 +437,7 @@ frontend/src/
   lib/           plain functions: units, city clocks, sky colours, the course of the sun
   test/          made-up replies and helpers for tests
 frontend/e2e/    browser tests of the web app and the backend together
+frontend/nginx/  the web server of the Docker image, and its security headers
 ```
 
 - **Three kinds of state, one owner each.** TanStack Query owns what comes from the backend, context

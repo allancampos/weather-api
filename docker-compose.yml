@@ -1,16 +1,103 @@
-# Development services only. The API and web containers are added in Phase 11.
-# Credentials are for local use; ports are published on this machine only.
+# The whole application: docker compose up -d --build --wait
+# Only the two stores, for development: docker compose up -d --wait postgres redis
+#
+# Values in ${...} come from .env, and :- gives the default. The ports are open on this machine only.
+
+x-service: &service
+  restart: unless-stopped
+  # What an attacker inside the container could otherwise use.
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-backend: &backend
+  image: ${IMAGE_PREFIX:-atmos}-api:${IMAGE_TAG:-local}
+  build: backend
+  environment: &backend-environment
+    APP_ENV: production
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    # Containers find each other by service name. The addresses in .env are for development.
+    DATABASE_URL: postgresql+asyncpg://atmos:${POSTGRES_PASSWORD:-atmos}@postgres:5432/atmos
+    REDIS_URL: redis://redis:6379/0
+    # Without these two, the backend says so and stops.
+    OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
+    JWT_SECRET: ${JWT_SECRET:-}
+
 services:
+  web:
+    <<: *service
+    image: ${IMAGE_PREFIX:-atmos}-web:${IMAGE_TAG:-local}
+    build: frontend
+    environment:
+      TRUSTED_PROXY: 10.213.7.11 # the https service
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101"]
+    networks:
+      web:
+        ipv4_address: 10.213.7.10
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    <<: [*service, *backend]
+    environment:
+      <<: *backend-environment
+      # Believe X-Forwarded-For from the web service, and from nobody else.
+      FORWARDED_ALLOW_IPS: 10.213.7.10
+    tmpfs: [/tmp]
+    networks: [web, data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Brings the tables up to date, then stops. A step of its own, so that several API containers
+  # never try it at the same moment.
+  migrate:
+    <<: [*service, *backend]
+    command: [alembic, upgrade, head]
+    restart: "no"
+    healthcheck:
+      disable: true
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # HTTPS, for a real domain and for Safari: docker compose --profile https up -d --build --wait
+  # Caddy gets a certificate for SITE_ADDRESS by itself. For localhost it makes its own.
+  https:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: [caddy, reverse-proxy, --from, "${SITE_ADDRESS:-localhost}", --to, "web:8080"]
+    ports:
+      - "${HTTPS_BIND:-127.0.0.1}:80:80"
+      - "${HTTPS_BIND:-127.0.0.1}:443:443"
+    volumes:
+      - certificates:/data
+    networks:
+      web:
+        ipv4_address: 10.213.7.11
+    depends_on:
+      web:
+        condition: service_healthy
+
   postgres:
     image: postgres:18-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: atmos
-      POSTGRES_PASSWORD: atmos
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atmos}
       POSTGRES_DB: atmos
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U atmos -d atmos"]
       interval: 5s
@@ -19,6 +106,7 @@ services:
 
   redis:
     image: redis:8.12-alpine
+    restart: unless-stopped
     # Everything in Redis is a disposable copy, so nothing is written to disk. When its memory is
     # full, Redis makes room by deleting what has not been used for longest.
     command:
@@ -33,11 +121,24 @@ services:
       - allkeys-lru
     ports:
       - "127.0.0.1:6379:6379"
+    networks: [data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+networks:
+  # What faces the visitor. Nginx is not on the other network, so it cannot reach the data.
+  # The addresses are fixed because two services have to name the proxy they trust.
+  web:
+    ipam:
+      config:
+        # Containers without a fixed address get one from the upper half.
+        - subnet: 10.213.7.0/24
+          ip_range: 10.213.7.128/25
+  data:
+
 volumes:
   postgres-data:
+  certificates:
